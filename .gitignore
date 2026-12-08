@@ -1,0 +1,19 @@
+# Local agent artifacts
+tmp/
+
+# SwiftPM
+.build/
+.swiftpm/
+
+# Build outputs
+/dist
+
+# Docs
+docs/node_modules/
+docs/dist/
+docs/.astro/
+.vercel
+docs/.vercel
+
+# macOS
+.DS_Store

@@ -1,0 +1,27 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Swift version
+        run: swift --version
+      - name: Test
+        run: swift test
+      - name: Build app
+        run: make build VERSION=0.0.0
+      - name: Verify app
+        run: |
+          test "$(lipo -archs dist/Griphook.app/Contents/MacOS/griphook)" = arm64
+          codesign --verify --deep --strict dist/Griphook.app
+          dist/Griphook.app/Contents/MacOS/griphook --help >/dev/null
+          git diff --check

@@ -1,0 +1,36 @@
+name: release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test
+        run: swift test
+      - name: Package
+        run: make package VERSION="${GITHUB_REF_NAME#v}"
+      - name: Smoke test the installer
+        run: |
+          smoke="$(mktemp -d)"
+          GRIPHOOK_INSTALL_DIR="$smoke/bin" \
+          GRIPHOOK_ASSET_URL="file://${GITHUB_WORKSPACE}/dist/griphook-darwin-arm64.tar.gz" \
+          GRIPHOOK_CHECKSUM_URL="file://${GITHUB_WORKSPACE}/dist/griphook-darwin-arm64.tar.gz.sha256" \
+            bash scripts/install.sh
+          test "$("$smoke/bin/griphook" --version)" = "griphook ${GITHUB_REF_NAME#v}"
+          "$smoke/bin/griphook" --help >/dev/null
+          codesign --verify --deep --strict "$smoke/bin/Griphook.app"
+      - name: Publish GitHub release
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: |
+            dist/griphook-darwin-arm64.tar.gz
+            dist/griphook-darwin-arm64.tar.gz.sha256
