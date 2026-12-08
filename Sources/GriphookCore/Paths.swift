@@ -30,8 +30,7 @@ public struct Paths: Sendable {
     }
 
     public var bwAppData: URL { stateDir.appendingPathComponent("bw", isDirectory: true) }
-    public var keyBlob: URL { stateDir.appendingPathComponent("se-key") }
-    public var sealedMaster: URL { stateDir.appendingPathComponent("master.sealed") }
+    public var releaseLog: URL { stateDir.appendingPathComponent("releases.log") }
     public var index: URL { stateDir.appendingPathComponent("index.json") }
     public var config: URL { stateDir.appendingPathComponent("config.json") }
     public var vaultLock: URL { stateDir.appendingPathComponent("vault.lock") }

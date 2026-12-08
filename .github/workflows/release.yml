@@ -15,8 +15,24 @@ jobs:
       - uses: actions/checkout@v4
       - name: Test
         run: swift test
-      - name: Package
-        run: make package VERSION="${GITHUB_REF_NAME#v}"
+      - name: Install rcodesign
+        run: |
+          set -euo pipefail
+          asset=apple-codesign-0.29.0-aarch64-apple-darwin.tar.gz
+          curl -fsSL -o "$RUNNER_TEMP/$asset" "https://github.com/indygreg/apple-platform-rs/releases/download/apple-codesign%2F0.29.0/$asset"
+          echo "d1a532150adaf90048260d76359261aa716abafc45c53c5dc18845029184334a  $RUNNER_TEMP/$asset" | shasum -a 256 -c -
+          tar -xzf "$RUNNER_TEMP/$asset" -C "$RUNNER_TEMP"
+          echo "RCODESIGN=$RUNNER_TEMP/apple-codesign-0.29.0-aarch64-apple-darwin/rcodesign" >> "$GITHUB_ENV"
+      - name: Package (signed with the Griphook release certificate)
+        env:
+          SIGNING_KEY_PEM: ${{ secrets.GRIPHOOK_SIGNING_KEY_PEM }}
+        run: |
+          set -euo pipefail
+          umask 077
+          key="$RUNNER_TEMP/griphook-signing-key.pem"
+          printf '%s\n' "$SIGNING_KEY_PEM" > "$key"
+          GRIPHOOK_SIGNING_KEY="$key" make package VERSION="${GITHUB_REF_NAME#v}"
+          rm -f "$key"
       - name: Smoke test the installer
         run: |
           smoke="$(mktemp -d)"

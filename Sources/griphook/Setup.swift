@@ -129,8 +129,7 @@ enum HumanCommands {
             }
             progress("Syncing and indexing the vault…")
             try bitwarden.sync(session: session)
-            let releaser = Releaser(paths: paths, bitwarden: bitwarden, userID: userID) { _ in Data() }
-            try releaser.refreshIndex(session: session)
+            try VaultIndex.refresh(bitwarden: bitwarden, session: session, paths: paths)
             lock.relock()
         } catch {
             lock.relock()
@@ -140,14 +139,18 @@ enum HumanCommands {
         progress("Creating the Secure Enclave key…")
         let key = try EnclaveKey.create(policy: config.touchIDPolicy)
         let sealed = try Seal.seal(password, to: key.publicKey, userID: userID)
-        try writePrivateFile(key.blob, to: paths.keyBlob)
-        try writePrivateFile(sealed, to: paths.sealedMaster)
+        let store = SecretStore(paths: paths)
+        try store.save(SecretStore.Contents(keyBlob: key.blob, sealedMaster: sealed))
 
         progress("Touch ID to finish setup…")
         for attempt in 1...3 {
             do {
-                let opened = try EnclaveKey.open(sealed, blob: key.blob, userID: userID, reason: "finish setup")
+                // Read back through the Keychain, as every release will.
+                let opened = try Ask.openSealedMaster(paths: paths, userID: userID, reason: "finish setup")
                 guard opened == password else { throw GriphookError.io("The Touch ID round trip returned different bytes.") }
+                var sealedConfig = config
+                sealedConfig.sealedAt = Date()
+                try sealedConfig.save(paths)
                 return
             } catch GriphookError.touchIDCancelled where attempt < 3 {
                 progress("Touch ID was cancelled. Touch ID to finish setup…")
@@ -171,8 +174,7 @@ enum HumanCommands {
         }
         lines.append("Server:          \(config.server ?? "bitwarden.com")")
         lines.append("Account:         \(config.email ?? "not logged in")")
-        let sealed = fm.fileExists(atPath: paths.keyBlob.path) && fm.fileExists(atPath: paths.sealedMaster.path)
-        lines.append("Master password: \(sealed ? "sealed to the Secure Enclave" : "not sealed")")
+        lines.append("Master password: \(config.sealedAt != nil ? "sealed to the Secure Enclave, kept in your login Keychain" : "not sealed")")
         lines.append("Touch ID policy: \(config.touchIDPolicy == .userPresence ? "fingerprint, Apple Watch or Mac password" : "fingerprint only")")
         if let index = VaultIndex.load(paths) {
             let age = Int(Date().timeIntervalSince(index.builtAt))
@@ -198,10 +200,7 @@ enum HumanCommands {
         let bitwarden = Bitwarden(path: config.bwPath ?? "bw", appDataDir: paths.bwAppData)
         let userID = config.userID ?? ""
         do {
-            guard let blob = try? Data(contentsOf: paths.keyBlob), let sealed = try? Data(contentsOf: paths.sealedMaster) else {
-                throw GriphookError.notSetUp("Griphook is not set up. Run griphook setup.")
-            }
-            var master = try EnclaveKey.open(sealed, blob: blob, userID: userID, reason: "refresh its vault index")
+            var master = try Ask.openSealedMaster(paths: paths, userID: userID, reason: "refresh its vault index")
             defer { master.resetBytes(in: 0..<master.count) }
             let lock = VaultLock(paths: paths, bitwarden: bitwarden)
             try lock.acquire(waiting: { stderr("Waiting for another Griphook request to finish…") })
@@ -211,12 +210,11 @@ enum HumanCommands {
             do {
                 session = try bitwarden.unlock(masterPassword: master)
             } catch GriphookError.setupInvalid(let message) {
-                try? fm.removeItem(at: paths.sealedMaster)
+                Ask.forgetSealedMaster(paths: paths)
                 throw GriphookError.setupInvalid(message)
             }
             try bitwarden.sync(session: session)
-            let releaser = Releaser(paths: paths, bitwarden: bitwarden, userID: userID) { _ in Data() }
-            try releaser.refreshIndex(session: session)
+            try VaultIndex.refresh(bitwarden: bitwarden, session: session, paths: paths)
         } catch {
             die(error)
         }
@@ -244,12 +242,30 @@ enum HumanCommands {
             try? bitwarden.lock()
             try? bitwarden.logout()
         }
-        for url in [paths.keyBlob, paths.sealedMaster, paths.index, paths.unlockedMarker, paths.vaultLock, paths.bwAppData] {
+        try? SecretStore(paths: paths).delete()
+        for url in [paths.index, paths.unlockedMarker, paths.vaultLock, paths.bwAppData, paths.releaseLog] {
             try? fm.removeItem(at: url)
         }
         // Keep only the agent-visible timeout.
         try? Config(autoDeleteSeconds: config.autoDeleteSeconds).save(paths)
         print("Griphook was reset. Run griphook setup to use it again.")
+        exit(0)
+    }
+
+    // MARK: log
+
+    static func log(_ args: [String]) -> Never {
+        var limit = 20
+        if let first = args.first {
+            guard args.count == 1, let n = Int(first), n > 0 else { die(GriphookError.usage("Usage: griphook log [COUNT]")) }
+            limit = n
+        }
+        let entries = ReleaseLog.recent(limit, paths: Paths.current())
+        if entries.isEmpty {
+            print("No releases yet.")
+        } else {
+            print(entries.map { ReleaseLog.format($0) }.joined(separator: "\n"))
+        }
         exit(0)
     }
 

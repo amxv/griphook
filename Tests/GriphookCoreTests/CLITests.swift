@@ -51,9 +51,7 @@ final class CLITests: XCTestCase {
         try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
         try "#!/bin/sh\ntouch \"\(home.path)/bw-ran\"\nexit 1\n".write(to: bw, atomically: true, encoding: .utf8)
         chmod(bw.path, 0o755)
-        try Config(bwPath: bw.path, userID: "user-1", email: "t@example.com").save(paths)
-        try writePrivateFile(Data("blob".utf8), to: paths.keyBlob)
-        try writePrivateFile(Data("sealed".utf8), to: paths.sealedMaster)
+        try Config(bwPath: bw.path, userID: "user-1", email: "t@example.com", sealedAt: Date()).save(paths)
         try VaultIndex(builtAt: Date(), items: [sampleItem(id: "gh-1", name: "GitHub", username: "mira-okafor"),
                                                  sampleItem(id: "gh-2", name: "GitHub", username: "bot")]).save(paths)
 

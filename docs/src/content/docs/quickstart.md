@@ -34,7 +34,7 @@ griphook setup
 ```
 
 1. Griphook finds `bw` and logs in with Bitwarden's own prompts: email, master password and two-step login. This login belongs to Griphook and is separate from any other `bw` login you use.
-2. A Griphook window asks for your master password once more. Griphook checks it with Bitwarden, indexes item metadata, and seals the password to a key in your Mac's Secure Enclave.
+2. A Griphook window asks for your master password once more. Griphook checks it with Bitwarden, indexes item metadata, and seals the password to a key in your Mac's Secure Enclave. The sealed copy is kept in your login Keychain, where only Griphook can read it.
 3. Touch ID once to finish. The sheet reads "Griphook is trying to finish setup."
 
 > [!IMPORTANT]
@@ -61,6 +61,7 @@ Touch the sensor and the agent gets a folder path. Cancel, and it gets nothing.
 
 ```bash
 griphook status    # setup state, account, index age, auto-delete timeout
+griphook log       # recent releases: items, fields, reason, which program asked
 griphook sync      # Touch ID, then refresh the item index from Bitwarden
 griphook reset     # delete the key, sealed password and index; log Griphook's bw out
 ```

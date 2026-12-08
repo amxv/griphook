@@ -119,6 +119,13 @@ public struct VaultIndex: Codable, Sendable {
         return VaultIndex(builtAt: now, items: items)
     }
 
+    /// Rebuilds `index.json` from an unlocked session, keeping metadata only.
+    public static func refresh(bitwarden: Bitwarden, session: String, paths: Paths, now: Date = Date()) throws {
+        let raw = try bitwarden.listItems(session: session)
+        let folders = try bitwarden.listFolders(session: session)
+        try build(items: raw, folders: folders, now: now).save(paths)
+    }
+
     public static func load(_ paths: Paths) -> VaultIndex? {
         guard let data = try? Data(contentsOf: paths.index) else { return nil }
         let decoder = JSONDecoder()

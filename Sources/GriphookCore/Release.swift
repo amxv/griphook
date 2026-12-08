@@ -64,16 +64,20 @@ public struct Releaser: @unchecked Sendable {
     public let paths: Paths
     public let bitwarden: Bitwarden
     public let userID: String
-    /// Opens `master.sealed` given the Touch ID reason. Real runs use the Secure Enclave.
+    /// Opens the sealed master password given the Touch ID reason. Real runs use the Secure Enclave.
     public let openMaster: (String) throws -> Data
+    /// Drops the sealed master password after Bitwarden rejects it.
+    public let forgetMaster: () -> Void
     public let indexMaxAge: TimeInterval
 
-    public init(paths: Paths, bitwarden: Bitwarden, userID: String, indexMaxAge: TimeInterval = 3600, openMaster: @escaping (String) throws -> Data) {
+    public init(paths: Paths, bitwarden: Bitwarden, userID: String, indexMaxAge: TimeInterval = 3600,
+                openMaster: @escaping (String) throws -> Data, forgetMaster: @escaping () -> Void) {
         self.paths = paths
         self.bitwarden = bitwarden
         self.userID = userID
         self.indexMaxAge = indexMaxAge
         self.openMaster = openMaster
+        self.forgetMaster = forgetMaster
     }
 
     public static func needsTouchID(_ mappings: [Mapping]) -> Bool {
@@ -99,7 +103,7 @@ public struct Releaser: @unchecked Sendable {
         do {
             session = try bitwarden.unlock(masterPassword: master)
         } catch GriphookError.setupInvalid(let message) {
-            try? FileManager.default.removeItem(at: paths.sealedMaster)
+            forgetMaster()
             throw GriphookError.setupInvalid(message)
         }
         try bitwarden.sync(session: session)
@@ -116,7 +120,7 @@ public struct Releaser: @unchecked Sendable {
 
         let index = VaultIndex.load(paths)
         if !missing.isEmpty || index == nil || now().timeIntervalSince(index!.builtAt) > indexMaxAge {
-            try? refreshIndex(session: session, now: now())
+            try? VaultIndex.refresh(bitwarden: bitwarden, session: session, paths: paths, now: now())
         }
         if let name = missing.first {
             throw GriphookError.itemMissing("\(name) is no longer in the vault. Pick another item.")
@@ -127,13 +131,6 @@ public struct Releaser: @unchecked Sendable {
             values.append((mapping.name, try extractField(mapping.field, from: items[mapping.item.id]!, now: now())))
         }
         return values
-    }
-
-    /// Rebuilds `index.json` from an unlocked session, keeping metadata only.
-    public func refreshIndex(session: String, now: Date = Date()) throws {
-        let raw = try bitwarden.listItems(session: session)
-        let folders = try bitwarden.listFolders(session: session)
-        try VaultIndex.build(items: raw, folders: folders, now: now).save(paths)
     }
 
     private func cheapValue(_ mapping: Mapping) throws -> String {

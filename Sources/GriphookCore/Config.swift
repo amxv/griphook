@@ -15,6 +15,8 @@ public struct Config: Codable, Equatable, Sendable {
     public var autoDeleteSeconds: Int
     public var userID: String?
     public var email: String?
+    /// When setup sealed the master password into the Keychain.
+    public var sealedAt: Date?
 
     public static let defaultAutoDeleteSeconds = 60
 
@@ -24,7 +26,8 @@ public struct Config: Codable, Equatable, Sendable {
         touchIDPolicy: TouchIDPolicy = .biometryCurrentSet,
         autoDeleteSeconds: Int = Config.defaultAutoDeleteSeconds,
         userID: String? = nil,
-        email: String? = nil
+        email: String? = nil,
+        sealedAt: Date? = nil
     ) {
         self.bwPath = bwPath
         self.server = server
@@ -32,6 +35,7 @@ public struct Config: Codable, Equatable, Sendable {
         self.autoDeleteSeconds = autoDeleteSeconds
         self.userID = userID
         self.email = email
+        self.sealedAt = sealedAt
     }
 
     public init(from decoder: Decoder) throws {
@@ -42,6 +46,7 @@ public struct Config: Codable, Equatable, Sendable {
         autoDeleteSeconds = try c.decodeIfPresent(Int.self, forKey: .autoDeleteSeconds) ?? Config.defaultAutoDeleteSeconds
         userID = try c.decodeIfPresent(String.self, forKey: .userID)
         email = try c.decodeIfPresent(String.self, forKey: .email)
+        sealedAt = try c.decodeIfPresent(Date.self, forKey: .sealedAt)
     }
 
     public static func load(_ paths: Paths) -> Config {

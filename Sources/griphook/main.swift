@@ -21,6 +21,8 @@ MainActor.assumeIsolated {
         HumanCommands.status()
     case "sync":
         HumanCommands.sync()
+    case "log":
+        HumanCommands.log(rest)
     case "reset":
         HumanCommands.reset(rest)
     case "-h", "--help", "help":

@@ -76,9 +76,13 @@ final class FakeBitwarden {
     var argLines: String { (try? String(contentsOf: dir.appendingPathComponent("args"), encoding: .utf8)) ?? "" }
     var calls: [String] { log.filter { $0.hasPrefix("CALL ") }.map { String($0.dropFirst(5).split(separator: " ").first ?? "") } }
 
+    var forgotten = 0
+
     func releaser(openMaster: ((String) throws -> Data)? = nil) -> Releaser {
         let password = self.password
-        return Releaser(paths: paths, bitwarden: bitwarden, userID: "user-1", openMaster: openMaster ?? { _ in Data(password.utf8) })
+        return Releaser(paths: paths, bitwarden: bitwarden, userID: "user-1",
+                        openMaster: openMaster ?? { _ in Data(password.utf8) },
+                        forgetMaster: { [weak self] in self?.forgotten += 1 })
     }
 
     func buildIndex() throws -> VaultIndex {
@@ -163,12 +167,11 @@ final class ReleaseTests: XCTestCase {
     func testWrongMasterPasswordDeletesSealAndLocks() throws {
         let fake = try FakeBitwarden()
         let index = try fake.buildIndex()
-        try writePrivateFile(Data("sealed".utf8), to: fake.paths.sealedMaster)
         XCTAssertThrowsError(try fake.releaser(openMaster: { _ in Data("old-password".utf8) })
             .release([Mapping(name: "P", item: index.item(id: "gh")!, field: .password)])) { error in
             guard case .setupInvalid = error as? GriphookError else { return XCTFail("\(error)") }
         }
-        XCTAssertFalse(FileManager.default.fileExists(atPath: fake.paths.sealedMaster.path))
+        XCTAssertEqual(fake.forgotten, 1, "the rejected sealed password is dropped")
         XCTAssertEqual(fake.calls.last, "lock")
     }
 

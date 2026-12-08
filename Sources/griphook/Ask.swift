@@ -38,7 +38,7 @@ enum Ask {
         if blocker == nil, !Releaser.needsTouchID(mappings) {
             let releaser = makeReleaser(paths: paths, config: config, state: state)
             do {
-                deliver(try releaser.release(mappings), config: config, paths: paths, mappings: mappings)
+                deliver(try releaser.release(mappings), config: config, paths: paths, mappings: mappings, reason: request.message)
             } catch {
                 fail(error)
             }
@@ -65,7 +65,7 @@ enum Ask {
         }, onQuit: {
             switch outcome {
             case .delivered(let values):
-                deliver(values, config: config, paths: paths, mappings: mappings)
+                deliver(values, config: config, paths: paths, mappings: mappings, reason: request.message)
             case .cancelled:
                 fail(GriphookError.cancelled)
             case .failed(let error):
@@ -74,20 +74,33 @@ enum Ask {
         })
     }
 
-    static let notSetUpMessage = "Griphook is not set up; ask the human to run griphook setup."
+    nonisolated static let notSetUpMessage = "Griphook is not set up; ask the human to run griphook setup."
 
     static func makeReleaser(paths: Paths, config: Config, state: SetupState) -> Releaser {
         let bitwarden = Bitwarden(path: config.bwPath ?? "bw", appDataDir: paths.bwAppData)
         let userID = config.userID ?? ""
-        return Releaser(paths: paths, bitwarden: bitwarden, userID: userID) { reason in
-            guard let blob = try? Data(contentsOf: paths.keyBlob), let sealed = try? Data(contentsOf: paths.sealedMaster) else {
-                throw GriphookError.notSetUp(notSetUpMessage)
-            }
-            return try EnclaveKey.open(sealed, blob: blob, userID: userID, reason: reason)
-        }
+        return Releaser(paths: paths, bitwarden: bitwarden, userID: userID,
+                        openMaster: { reason in try openSealedMaster(paths: paths, userID: userID, reason: reason) },
+                        forgetMaster: { forgetSealedMaster(paths: paths) })
     }
 
-    static func deliver(_ values: [(name: String, value: String)], config: Config, paths: Paths, mappings: [Mapping]) -> Never {
+    /// Reads the Keychain item and opens it with Touch ID.
+    nonisolated static func openSealedMaster(paths: Paths, userID: String, reason: String) throws -> Data {
+        guard let contents = try SecretStore(paths: paths).load() else {
+            throw GriphookError.notSetUp(notSetUpMessage)
+        }
+        return try EnclaveKey.open(contents.sealedMaster, blob: contents.keyBlob, userID: userID, reason: reason)
+    }
+
+    /// Called when Bitwarden rejects the sealed password: setup must run again.
+    nonisolated static func forgetSealedMaster(paths: Paths) {
+        try? SecretStore(paths: paths).delete()
+        var config = Config.load(paths)
+        config.sealedAt = nil
+        try? config.save(paths)
+    }
+
+    static func deliver(_ values: [(name: String, value: String)], config: Config, paths: Paths, mappings: [Mapping], reason: String) -> Never {
         let delivery = Delivery(root: paths.tempRoot)
         do {
             let (dir, deleteAt) = try delivery.write(values, autoDeleteSeconds: config.autoDeleteSeconds)
@@ -98,6 +111,11 @@ enum Ask {
                 throw error
             }
             var lines: [String] = []
+            do {
+                try ReleaseLog.append(ReleaseLogEntry(time: Date(), reason: reason, requester: requesterName(), mappings: mappings), paths: paths)
+            } catch {
+                lines.append("Warning: could not write Griphook's release log.")
+            }
             for (name, value) in values {
                 lines.append("Received \(name) (\(value.count) chars).")
             }
@@ -132,7 +150,7 @@ struct SetupState {
         guard let bwPath = config.bwPath, fm.isExecutableFile(atPath: bwPath) else {
             return SetupState(index: nil, problem: .notSetUp("Griphook is not set up, or the Bitwarden CLI moved. In a terminal, run: griphook setup"))
         }
-        guard config.userID != nil, fm.fileExists(atPath: paths.keyBlob.path), fm.fileExists(atPath: paths.sealedMaster.path) else {
+        guard config.userID != nil, config.sealedAt != nil else {
             return SetupState(index: nil, problem: .notSetUp("Griphook is not set up. In a terminal, run: griphook setup"))
         }
         guard let index = VaultIndex.load(paths) else {

@@ -28,7 +28,7 @@ A small window shows the agent's reason and the exact items and fields, and the 
 
 ```bash
 make test            # swift test
-make build           # dist/Griphook.app, ad-hoc signed
+make build           # dist/Griphook.app (ad-hoc signed; set GRIPHOOK_SIGNING_KEY for a release-signed build that can use the Keychain)
 make install-local   # symlink the build into ~/.local/bin
 make check           # tests, app build, docs check, git diff --check
 ```

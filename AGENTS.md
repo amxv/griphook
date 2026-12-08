@@ -10,14 +10,16 @@ Griphook lets agents ask a human for credentials from the human's Bitwarden vaul
 - Usernames and website hosts need no Touch ID. Everything else needs exactly one Touch ID per request.
 - Delivered directories auto-delete after the timeout (default 60s). `griphook timeout` is the only agent-visible setting.
 - Human-only commands: `setup`, `status`, `sync`, `reset`.
-- Griphook never writes to the vault, writes no logs, and never passes `BW_SESSION` or the master password in arguments.
+- Griphook never writes to the vault, never logs values, and never passes `BW_SESSION` or the master password in arguments. `griphook log` (human) lists releases without values.
 
 ## Layout
 
 - `Sources/GriphookCore/`: testable logic. Paths and config, delivery and auto-delete, `bw` runner, index and search, field guessing, TOTP, HPKE seal and Secure Enclave key, vault lock, release flow, argument parsing.
 - `Sources/griphook/`: CLI dispatch, help text (the agent contract), `ask`, human commands, AppKit windows in `Window/`.
 - `Tests/GriphookCoreTests/`: unit tests, a fake `bw` for the release flow, and CLI tests against the built binary.
-- `apps/`: `build.sh` (SwiftPM product wrapped into an ad-hoc signed `Griphook.app`), `Info.plist`, icon.
+- `apps/`: `build.sh` (SwiftPM product wrapped into `Griphook.app`), `Info.plist`, icon.
+- `apps/signing/`: the public release certificate and its SHA-1. The private key is the `GRIPHOOK_SIGNING_KEY_PEM` Actions secret (the maintainer keeps a backup in their login Keychain, "griphook release signing key"). With `GRIPHOOK_SIGNING_KEY` set, `build.sh` signs with `rcodesign` and hardened runtime; otherwise it signs ad-hoc, and ad-hoc builds cannot use the Keychain.
+- `apps/keychain-helper/`: `griphook-keychain`, the only program that touches the Keychain item. macOS pins the item to the creator's exact cdhash when there is no Team ID, so this helper is committed as a signed binary and shipped unchanged; `build.sh` fails if its cdhash differs from `griphook-keychain.cdhash`. Never rebuild it casually: a new hash forces every user to run `griphook setup` again.
 - `scripts/install.sh`: curl installer, served unchanged at https://griphook.ashray.xyz/install.sh.
 - `docs/`: ZueDocs site. `.github/workflows/docs.yml` deploys it to Vercel with a project-scoped token (`VERCEL_TOKEN` secret, `VERCEL_ORG_ID` and `VERCEL_PROJECT_ID` variables). Git-triggered Vercel deploys are off.
 
@@ -27,4 +29,4 @@ Griphook lets agents ask a human for credentials from the human's Bitwarden vaul
 - Run `make check` before pushing. Keep every file under 1,000 lines.
 - The Touch ID sheet reads "Griphook is trying to <reason>." Keep `touchIDReason` a short verb phrase.
 - Releases: push a `v*` tag (`make release-tag VERSION=x.y.z`). The workflow tests, builds the Apple silicon app, smoke-tests the installer and publishes `griphook-darwin-arm64.tar.gz` with its `.sha256`.
-- Distribution is ad-hoc signed and installed with curl and tar. Never disable Gatekeeper or strip quarantine attributes.
+- Distribution: self-signed (not notarized), installed with curl and tar; `install.sh` pins the release certificate. Never disable Gatekeeper or strip quarantine attributes.

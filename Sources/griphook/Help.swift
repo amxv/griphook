@@ -34,6 +34,7 @@ enum Help {
     For the human (agents: do not run these):
       griphook setup [--server URL] [--allow-password]
       griphook status
+      griphook log [COUNT]
       griphook sync
       griphook reset
 

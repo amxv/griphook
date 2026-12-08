@@ -65,6 +65,10 @@ tar -xzf "${archive}" -C "${temporary}/payload"
 app="${temporary}/payload/Griphook.app"
 [[ -x "${app}/Contents/MacOS/griphook" ]] || die "release is missing Griphook.app"
 codesign --verify --deep --strict "${app}" || die "Griphook.app signature verification failed"
+# Releases are signed with Griphook's own certificate; refuse anything else.
+release_cert="2f1580a046573b28fc54cf72ea10918bed4267c6"
+codesign -d -r- "${app}" 2>&1 | grep -q "certificate root = H\"${release_cert}\"" \
+  || die "Griphook.app is not signed with Griphook's release certificate"
 
 mkdir -p "${install_dir}"
 destination="${install_dir}/Griphook.app"
