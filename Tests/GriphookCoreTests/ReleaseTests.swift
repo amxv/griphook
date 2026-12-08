@@ -48,7 +48,7 @@ final class FakeBitwarden {
         try script.write(to: bw, atomically: true, encoding: .utf8)
         chmod(bw.path, 0o755)
         try addItem(["id": "gh", "name": "GitHub", "type": 1, "folderId": "f1",
-                     "login": ["username": "ashray", "password": "gh-PASS-value", "totp": "JBSWY3DPEHPK3PXP", "uris": [["uri": "https://github.com"]]],
+                     "login": ["username": "mira-okafor", "password": "gh-PASS-value", "totp": "JBSWY3DPEHPK3PXP", "uris": [["uri": "https://github.com"]]],
                      "fields": [["name": "API Key", "value": "gh-API-value", "type": 1]]])
         try addItem(["id": "oa", "name": "OpenAI", "type": 1,
                      "login": ["username": "dev@example.com", "password": "oa-PASS-value", "uris": []]])
@@ -106,7 +106,7 @@ final class ReleaseTests: XCTestCase {
             Mapping(name: "GH_TOTP", item: gh, field: .totp),
         ])
         XCTAssertEqual(values.map(\.name), ["GH_USER", "GH_PASS", "GH_KEY", "GH_TOTP"])
-        XCTAssertEqual(values[0].value, "ashray")
+        XCTAssertEqual(values[0].value, "mira-okafor")
         XCTAssertEqual(values[1].value, "gh-PASS-value")
         XCTAssertEqual(values[2].value, "gh-API-value")
         XCTAssertEqual(values[3].value.count, 6)

@@ -45,7 +45,7 @@ func joinedList(_ parts: [String]) -> String {
     }
 }
 
-/// "GitHub (ashray)"
+/// "GitHub (mira-okafor)"
 public func itemLabel(_ item: IndexItem) -> String {
     guard let username = item.username, !username.isEmpty else { return item.name }
     return "\(item.name) (\(username))"

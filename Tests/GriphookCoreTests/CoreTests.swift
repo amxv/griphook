@@ -37,7 +37,7 @@ final class RequestParsingTests: XCTestCase {
 
     func testResolveByIDNameAndAmbiguity() throws {
         let index = VaultIndex(builtAt: Date(), items: [
-            sampleItem(id: "1", name: "GitHub", username: "ashray"),
+            sampleItem(id: "1", name: "GitHub", username: "mira-okafor"),
             sampleItem(id: "2", name: "GitHub", username: "bot"),
             sampleItem(id: "3", name: "OpenAI", username: "dev@example.com"),
         ])
@@ -50,7 +50,7 @@ final class RequestParsingTests: XCTestCase {
     }
 
     func testMappingsRejectMissingField() throws {
-        let index = VaultIndex(builtAt: Date(), items: [sampleItem(id: "1", name: "GitHub", username: "ashray")])
+        let index = VaultIndex(builtAt: Date(), items: [sampleItem(id: "1", name: "GitHub", username: "mira-okafor")])
         let request = try parseAskArguments(["-m", "why", "--item", "1", "CODE=totp"])
         XCTAssertThrowsError(try index.mappings(for: request))
     }
@@ -109,7 +109,7 @@ final class IndexTests: XCTestCase {
         let raw: [[String: Any]] = [[
             "id": "i1", "name": "GitHub", "type": 1, "folderId": "f1", "revisionDate": "2026-12-01T00:00:00Z",
             "notes": secrets[2],
-            "login": ["username": "ashray", "password": secrets[0], "totp": secrets[1], "uris": [["uri": "https://www.github.com/login"]]],
+            "login": ["username": "mira-okafor", "password": secrets[0], "totp": secrets[1], "uris": [["uri": "https://www.github.com/login"]]],
             "fields": [["name": "API Key", "value": secrets[3], "type": 1], ["name": "Org", "value": secrets[4], "type": 0]],
         ]]
         let index = VaultIndex.build(items: raw, folders: ["f1": "Work"])
@@ -126,11 +126,11 @@ final class IndexTests: XCTestCase {
     func testSearchMatchesAllWordsAndRanksNames() {
         let index = VaultIndex(builtAt: Date(), items: [
             sampleItem(id: "1", name: "Personal", username: "github-fan"),
-            sampleItem(id: "2", name: "GitHub", username: "ashray"),
-            sampleItem(id: "3", name: "GitLab", username: "ashray"),
+            sampleItem(id: "2", name: "GitHub", username: "mira-okafor"),
+            sampleItem(id: "3", name: "GitLab", username: "mira-okafor"),
         ])
         XCTAssertEqual(index.search("github").map(\.id), ["2", "1"])
-        XCTAssertEqual(index.search("git ashray").map(\.id).sorted(), ["2", "3"])
+        XCTAssertEqual(index.search("git mira").map(\.id).sorted(), ["2", "3"])
         XCTAssertEqual(index.search("").count, 3)
     }
 
@@ -211,7 +211,7 @@ final class CryptoTests: XCTestCase {
     }
 
     func testTouchIDReasonGroupsByItem() {
-        let gh = sampleItem(id: "1", name: "GitHub", username: "ashray")
+        let gh = sampleItem(id: "1", name: "GitHub", username: "mira-okafor")
         let oa = IndexItem(id: "2", name: "OpenAI", type: 1, username: nil, hosts: [], folder: nil, revisionDate: nil,
                            hasPassword: true, hasTotp: false, hasNotes: false, fields: [IndexField(label: "API Key", type: 1)])
         let reason = touchIDReason(mappings: [
@@ -220,7 +220,7 @@ final class CryptoTests: XCTestCase {
             Mapping(name: "GITHUB_TOTP", item: gh, field: .totp),
             Mapping(name: "OPENAI_API_KEY", item: oa, field: .custom("API Key")),
         ])
-        XCTAssertEqual(reason, "give an agent GitHub (ashray) username, password and TOTP, and OpenAI API Key")
+        XCTAssertEqual(reason, "give an agent GitHub (mira-okafor) username, password and TOTP, and OpenAI API Key")
         XCTAssertFalse(reason.contains("GITHUB_"))
     }
 }

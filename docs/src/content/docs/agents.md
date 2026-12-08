@@ -40,7 +40,7 @@ Usernames and websites are already in the search output, so an agent that needs 
 ## 2. Ask for it
 
 ```bash
-creds=$(griphook ask -m "Logging in to GitHub to rotate the deploy key for amxv/infra." \
+creds=$(griphook ask -m "Logging in to GitHub to rotate the deploy key for northwind/infra." \
   --item 8b539280-3c42-4f2a-bb2c-b51a000dbb29 GITHUB_USERNAME GITHUB_PASSWORD)
 ```
 

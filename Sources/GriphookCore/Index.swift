@@ -44,7 +44,7 @@ public struct IndexItem: Codable, Equatable, Sendable {
         self.fields = fields
     }
 
-    /// "ashray · github.com · Work", for telling duplicates apart.
+    /// "mira-okafor · github.com · Work", for telling duplicates apart.
     public var detail: String {
         var parts: [String] = []
         if let username, !username.isEmpty { parts.append(username) }

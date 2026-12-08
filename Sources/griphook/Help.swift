@@ -20,7 +20,7 @@ enum Help {
 
     Example:
       griphook search github
-      creds=$(griphook ask -m "Logging in to GitHub to rotate the deploy key for amxv/infra." \\
+      creds=$(griphook ask -m "Logging in to GitHub to rotate the deploy key for northwind/infra." \\
         --item 2f6c1b0e-... GITHUB_USERNAME GITHUB_PASSWORD)
       git credential approve <<EOF
       protocol=https

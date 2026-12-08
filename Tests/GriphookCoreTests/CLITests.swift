@@ -54,7 +54,7 @@ final class CLITests: XCTestCase {
         try Config(bwPath: bw.path, userID: "user-1", email: "t@example.com").save(paths)
         try writePrivateFile(Data("blob".utf8), to: paths.keyBlob)
         try writePrivateFile(Data("sealed".utf8), to: paths.sealedMaster)
-        try VaultIndex(builtAt: Date(), items: [sampleItem(id: "gh-1", name: "GitHub", username: "ashray"),
+        try VaultIndex(builtAt: Date(), items: [sampleItem(id: "gh-1", name: "GitHub", username: "mira-okafor"),
                                                  sampleItem(id: "gh-2", name: "GitHub", username: "bot")]).save(paths)
 
         let search = try run(["search", "github"])

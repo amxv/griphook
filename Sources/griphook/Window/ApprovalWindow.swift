@@ -92,7 +92,7 @@ final class ApprovalWindow: NSObject, NSWindowDelegate {
         return max(84, min(220, visible - CGFloat(groupByItem(model.mappings).count) * 44 - 260))
     }
 
-    /// One line per vault item: "GitHub · ashray" over "Username, password and TOTP".
+    /// One line per vault item: "GitHub · mira-okafor" over "Username, password and TOTP".
     private func mappingCard(width: CGFloat) -> NSView {
         let card = CardView()
         card.translatesAutoresizingMaskIntoConstraints = false
