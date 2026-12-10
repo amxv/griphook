@@ -1,0 +1,86 @@
+import AppKit
+import Foundation
+import GriphookCore
+
+/// `griphook create` and `griphook update`: parse, check against the index,
+/// show the change, apply it after Touch ID, and deliver the new password.
+@MainActor
+enum Change {
+    static func run(_ command: WriteCommand, _ args: [String]) -> Never {
+        if args.contains("-h") || args.contains("--help") {
+            print(command == .create ? Help.create : Help.update)
+            exit(0)
+        }
+        let request: WriteRequest
+        do {
+            request = try parseWriteArguments(command, args)
+        } catch {
+            Ask.fail(error)
+        }
+
+        let paths = Paths.current()
+        let config = Config.load(paths)
+        let state = SetupState.check(paths: paths, config: config)
+        let change: VaultChange?
+        if state.problem == nil {
+            do {
+                change = try state.index!.change(for: command, request)
+            } catch {
+                Ask.fail(error)
+            }
+        } else {
+            change = nil
+        }
+
+        let model = ApprovalModel(message: request.message, mappings: [], change: change,
+                                  autoDeleteLabel: formatDuration(config.autoDeleteSeconds), blocker: state.problem)
+        let touched = TouchedItem()
+        var controller: ApprovalWindow?
+        var outcome: AskOutcome = .cancelled
+        AppShell.run(onLaunch: {
+            let releaser = state.problem == nil ? Ask.makeReleaser(paths: paths, config: config, state: state) : nil
+            controller = ApprovalWindow(model: model, release: { stage in
+                guard let releaser, let change else { throw GriphookError.notSetUp(Ask.notSetUpMessage) }
+                let result = try releaser.apply(change, stage: stage)
+                touched.id = result.itemID
+                return result.values
+            }, finish: { result in
+                outcome = result
+                NSApp.terminate(nil)
+            })
+            controller?.show()
+        }, onQuit: {
+            switch outcome {
+            case .delivered(let values):
+                guard let change else { Ask.fail(GriphookError.notSetUp(Ask.notSetUpMessage)) }
+                // The vault already changed: log it before anything else can fail.
+                var heading = [summary(change)]
+                let entry = ReleaseLogEntry(time: Date(), reason: request.message, requester: requesterName(),
+                                            change: change, itemID: touched.id)
+                if !Ask.appendToLog(entry, paths: paths) {
+                    heading.append("Warning: could not write Griphook's release log.")
+                }
+                Ask.deliver(values, config: config, paths: paths, log: nil, notes: [], heading: heading)
+            case .cancelled:
+                Ask.fail(GriphookError.cancelled)
+            case .failed(let error):
+                Ask.fail(error)
+            }
+        })
+    }
+
+    /// The first stderr line after a change.
+    static func summary(_ change: VaultChange) -> String {
+        switch change {
+        case .create(let login):
+            return "Saved a new login, \(login.label), to the vault."
+        case .update(let update):
+            return "Changed the password of \(itemLabel(update.item)) in the vault. The old one is in the item's password history."
+        }
+    }
+}
+
+/// Carries the touched item's ID from the release thread to the log.
+private final class TouchedItem: @unchecked Sendable {
+    var id = ""
+}

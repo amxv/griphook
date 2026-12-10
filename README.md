@@ -1,6 +1,6 @@
 # Griphook
 
-Griphook lets AI agents use credentials from your Bitwarden vault on macOS. The agent picks the vault item and says why it needs it. You approve with one Touch ID. The agent gets a private folder of files that deletes itself after 60 seconds. Values never pass through the terminal or the chat.
+Griphook lets AI agents use credentials from your Bitwarden vault on macOS, and save new or changed passwords to it. The agent picks the vault item and says why it needs it. You approve with one Touch ID. The agent gets a private folder of files that deletes itself after 60 seconds. Values never pass through the terminal or the chat.
 
 Docs: https://griphook.ashray.xyz
 
@@ -22,7 +22,15 @@ creds=$(griphook ask -m "Logging in to the GitHub CLI to open the release PR." \
 gh auth login --with-token < "$creds/GH_TOKEN"
 ```
 
-A small window shows the agent's reason and the exact items and fields, and the Touch ID sheet appears beside it. See [For agents](https://griphook.ashray.xyz/docs/agents) and [Security](https://griphook.ashray.xyz/docs/security).
+Agents can also save a new login or change a password, with Bitwarden generating it (`bw generate` options):
+
+```bash
+pw=$(griphook update -m "Rotating the GitHub password after the leak alert." \
+  --item GitHub --with-old --generate -ulns --length 24)
+# "$pw/old_password" and "$pw/password" fill the website's change-password form
+```
+
+A small window shows the agent's reason and exactly what it will read or change, and the Touch ID sheet appears beside it. See [For agents](https://griphook.ashray.xyz/docs/agents) and [Security](https://griphook.ashray.xyz/docs/security).
 
 ## Development
 

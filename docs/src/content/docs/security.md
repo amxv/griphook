@@ -12,7 +12,7 @@ Griphook assumes agents run as your macOS user. They can read your files, read o
 
 ## What protects a release
 
-Every password, TOTP code, note or custom field needs two things:
+Every password, TOTP code, note or custom field, and every change to the vault, needs two things:
 
 1. **Your fingerprint.** Your master password is sealed to a key in your Mac's Secure Enclave. Opening it needs Touch ID. By default the key accepts fingerprints only, with no typed-password fallback, and enrolling a new finger invalidates it. `griphook setup --allow-password` also accepts an Apple Watch or your Mac password.
 2. **Griphook itself.** The sealed password and the key reference live in your login Keychain, not in files. Only Griphook's signed Keychain helper can read that item, and the helper serves only a program signed with Griphook's release certificate. Any other program that tries the item gets a macOS prompt naming that program and asking for your Mac login password.
@@ -23,6 +23,8 @@ One release goes like this:
 2. Griphook takes a file lock, unlocks its own `bw` login with the password written to a pipe, syncs, and fetches exactly the requested items.
 3. It runs `bw lock` straight away, including after an error or a signal, then writes the files and adds a line to the release log.
 
+A change from `griphook create` or `griphook update` goes the same way. The window names the action and the item, Touch ID approves exactly that change, and Griphook hands `bw` the item on stdin, never in arguments. An update touches only the login's password, and Bitwarden keeps the replaced password in the item's password history, so a bad change can be undone in Bitwarden.
+
 The master password and session key live only in Griphook's memory for those few seconds. The session key reaches `bw` children through their environment, never their arguments.
 
 ## What's stored
@@ -32,7 +34,7 @@ The master password and session key live only in Griphook's memory for those few
 | Login Keychain item "Griphook" | Your master password, sealed to the Secure Enclave key and bound to your Bitwarden account ID, plus the key reference | Needs Griphook's signed helper, then your fingerprint |
 | `bw/` | Griphook's own Bitwarden CLI login | Encrypted by Bitwarden |
 | `index.json` | Item names, usernames, websites, folders and field labels. **No secret values** | Readable by programs running as you, which is how agents search |
-| `releases.log` | Each release: time, items, fields, the agent's reason and which program asked. **No values** | Mode `0600` |
+| `releases.log` | Each release or change: time, items, fields, the agent's reason and which program asked. **No values** | Mode `0600` |
 | `config.json` | `bw` path, server, account, Touch ID policy, auto-delete timeout | Not sensitive |
 
 Files live in `~/Library/Application Support/griphook/` (directory mode `0700`, files `0600`). Run `griphook log` to see recent releases and `griphook reset` to remove everything.
@@ -52,3 +54,4 @@ Files written by `curl` and `tar` don't get the quarantine attribute, so Gatekee
 - **The session key while fetching.** For the seconds of a fetch, a same-user process could read `BW_SESSION` from a `bw` child's environment. The key stops working at `bw lock`.
 - **Delivered files** are readable by other processes running as you until they're deleted, 60 seconds by default.
 - **A misleading reason.** The window shows the agent's reason as written. You judge it, like any request.
+- **An unwanted change.** An approved `update` replaces a password. The old one stays in the item's password history in Bitwarden.

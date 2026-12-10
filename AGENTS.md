@@ -1,20 +1,21 @@
 # AGENTS.md
 
-Griphook lets agents ask a human for credentials from the human's Bitwarden vault on macOS. Swift only, Apple silicon only, one executable, no daemon.
+Griphook lets agents ask a human for credentials from the human's Bitwarden vault on macOS, and save new or changed passwords there. Swift only, Apple silicon only, one executable, no daemon.
 
 ## Product contract
 
 - `griphook search [QUERY]` prints JSON metadata from the local index: id, name, type, username, hosts, folder, fields. Never secret values. No prompt.
 - `griphook ask -m REASON --item ITEM NAME[=FIELD]...` opens a window and asks for Touch ID at once. On success stdout holds only the path of a private directory (`0700`) with one file per name (`0600`), exact value, no trailing newline. stderr never shows values.
+- `griphook create -m REASON --name NAME [--username U] [--url URL]... PASSWORD` saves a new login; `griphook update -m REASON --item ITEM [--with-old] PASSWORD` changes a login's password. PASSWORD is `--generate` plus `bw generate` options, or `--password-file FILE`. The window shows the change, one Touch ID applies it, and stdout is a private directory holding `password` (and `old_password` with `--with-old`). Bitwarden keeps the replaced password in the item's password history.
 - Exit codes: 0 delivered, 1 error, 2 usage error or cancelled.
 - Usernames and website hosts need no Touch ID. Everything else needs exactly one Touch ID per request.
 - Delivered directories auto-delete after the timeout (default 60s). `griphook timeout` is the only agent-visible setting.
 - Human-only commands: `setup`, `status`, `sync`, `reset`.
-- Griphook never writes to the vault, never logs values, and never passes `BW_SESSION` or the master password in arguments. `griphook log` (human) lists releases without values.
+- Griphook writes to the vault only through an approved `create` or `update`, and changes nothing but the login it shows. It never logs values, and never passes `BW_SESSION`, the master password or item JSON in arguments (item JSON goes to `bw` on stdin). `griphook log` (human) lists releases and changes without values.
 
 ## Layout
 
-- `Sources/GriphookCore/`: testable logic. Paths and config, delivery and auto-delete, `bw` runner, index and search, field guessing, TOTP, HPKE seal and Secure Enclave key, vault lock, release flow, argument parsing.
+- `Sources/GriphookCore/`: testable logic. Paths and config, delivery and auto-delete, `bw` runner, index and search, field guessing, TOTP, password generator options, vault writes, HPKE seal and Secure Enclave key, vault lock, release flow, argument parsing.
 - `Sources/griphook/`: CLI dispatch, help text (the agent contract), `ask`, human commands, AppKit windows in `Window/`.
 - `Tests/GriphookCoreTests/`: unit tests, a fake `bw` for the release flow, and CLI tests against the built binary.
 - `apps/`: `build.sh` (SwiftPM product wrapped into `Griphook.app`), `Info.plist`, icon.

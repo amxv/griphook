@@ -38,7 +38,7 @@ enum Ask {
         if blocker == nil, !Releaser.needsTouchID(mappings) {
             let releaser = makeReleaser(paths: paths, config: config, state: state)
             do {
-                deliver(try releaser.release(mappings), config: config, paths: paths, mappings: mappings, reason: request.message)
+                deliver(try releaser.release(mappings), config: config, paths: paths, log: logEntry(request, mappings), notes: notes(mappings))
             } catch {
                 fail(error)
             }
@@ -65,7 +65,7 @@ enum Ask {
         }, onQuit: {
             switch outcome {
             case .delivered(let values):
-                deliver(values, config: config, paths: paths, mappings: mappings, reason: request.message)
+                deliver(values, config: config, paths: paths, log: logEntry(request, mappings), notes: notes(mappings))
             case .cancelled:
                 fail(GriphookError.cancelled)
             case .failed(let error):
@@ -100,7 +100,17 @@ enum Ask {
         try? config.save(paths)
     }
 
-    static func deliver(_ values: [(name: String, value: String)], config: Config, paths: Paths, mappings: [Mapping], reason: String) -> Never {
+    static func logEntry(_ request: AskRequest, _ mappings: [Mapping]) -> ReleaseLogEntry {
+        ReleaseLogEntry(time: Date(), reason: request.message, requester: requesterName(), mappings: mappings)
+    }
+
+    static func notes(_ mappings: [Mapping]) -> [String] {
+        mappings.contains(where: { $0.field == .totp }) ? ["TOTP codes expire within 30 seconds; use them now."] : []
+    }
+
+    /// Writes the files, schedules their deletion, logs the release (when `log` is set), and prints the path.
+    static func deliver(_ values: [(name: String, value: String)], config: Config, paths: Paths, log: ReleaseLogEntry?,
+                        notes: [String], heading: [String] = []) -> Never {
         let delivery = Delivery(root: paths.tempRoot)
         do {
             let (dir, deleteAt) = try delivery.write(values, autoDeleteSeconds: config.autoDeleteSeconds)
@@ -110,18 +120,14 @@ enum Ask {
                 try? delivery.remove(dir)
                 throw error
             }
-            var lines: [String] = []
-            do {
-                try ReleaseLog.append(ReleaseLogEntry(time: Date(), reason: reason, requester: requesterName(), mappings: mappings), paths: paths)
-            } catch {
+            var lines = heading
+            if let log, !appendToLog(log, paths: paths) {
                 lines.append("Warning: could not write Griphook's release log.")
             }
             for (name, value) in values {
                 lines.append("Received \(name) (\(value.count) chars).")
             }
-            if mappings.contains(where: { $0.field == .totp }) {
-                lines.append("TOTP codes expire within 30 seconds; use them now.")
-            }
+            lines += notes
             lines.append("Auto-delete in \(formatDuration(config.autoDeleteSeconds)).")
             FileHandle.standardError.write(Data((lines.joined(separator: "\n") + "\n").utf8))
             print(dir.path)
@@ -129,6 +135,10 @@ enum Ask {
         } catch {
             fail(error)
         }
+    }
+
+    static func appendToLog(_ entry: ReleaseLogEntry, paths: Paths) -> Bool {
+        (try? ReleaseLog.append(entry, paths: paths)) != nil
     }
 
     static func fail(_ error: Error) -> Never {

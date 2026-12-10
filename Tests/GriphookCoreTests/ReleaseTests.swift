@@ -41,6 +41,13 @@ final class FakeBitwarden {
             [ "$BW_SESSION" = "\(session)" ] || { echo "Vault is locked." >&2; exit 1; }
             f="\(dir.path)/item-$3.json"
             [ -f "$f" ] && cat "$f" || { echo "Not found." >&2; exit 1; } ;;
+          generate) printf '%s' "Gen-PASS-$(echo "$*" | tr -cd 'a-z0-9' | head -c 12)" ;;
+          create)
+            [ "$BW_SESSION" = "\(session)" ] || { echo "Vault is locked." >&2; exit 1; }
+            base64 -D | /usr/bin/python3 -c 'import json,sys; d=json.load(sys.stdin); d["id"]="new-1"; json.dump(d, open(sys.argv[1]+"/item-new-1.json","w")); print(json.dumps(d))' "\(dir.path)" ;;
+          edit)
+            [ "$BW_SESSION" = "\(session)" ] || { echo "Vault is locked." >&2; exit 1; }
+            base64 -D > "\(dir.path)/item-$3.json"; cat "\(dir.path)/item-$3.json" ;;
           *) echo "unexpected $1" >&2; exit 9 ;;
         esac
         """

@@ -28,11 +28,11 @@ public struct Bitwarden: Sendable {
     }
 
     @discardableResult
-    func run(_ args: [String], session: String? = nil, fd3: Data? = nil) throws -> ProcessResult {
-        try runProcess(path, args + ["--nointeraction"], environment: environment(session: session), fd3: fd3)
+    func run(_ args: [String], session: String? = nil, fd3: Data? = nil, stdin: Data? = nil) throws -> ProcessResult {
+        try runProcess(path, args + ["--nointeraction"], environment: environment(session: session), fd3: fd3, stdin: stdin)
     }
 
-    private func failure(_ result: ProcessResult, _ what: String) -> GriphookError {
+    func failure(_ result: ProcessResult, _ what: String) -> GriphookError {
         let message = (result.stderrText.isEmpty ? result.stdoutText : result.stderrText)
             .trimmingCharacters(in: .whitespacesAndNewlines)
         return .bitwarden("\(what) failed\(message.isEmpty ? "" : ": \(message.prefix(300))")")
@@ -147,6 +147,42 @@ public struct Bitwarden: Sendable {
             throw failure(result, "bw get item")
         }
         return item
+    }
+}
+
+// MARK: Writing
+
+extension Bitwarden {
+    /// `bw generate` with already validated options. Works while the vault is locked.
+    public func generate(_ options: [String]) throws -> String {
+        let result = try run(["generate"] + options)
+        let value = result.stdoutText.trimmingCharacters(in: .newlines)
+        guard result.status == 0, !value.isEmpty else { throw failure(result, "bw generate") }
+        return value
+    }
+
+    /// Creates an item from its JSON and returns the stored item.
+    /// The JSON goes in base64 on stdin, never in arguments.
+    public func createItem(_ item: [String: Any], session: String) throws -> [String: Any] {
+        try write(["create", "item"], item, session: session, what: "bw create item")
+    }
+
+    /// Replaces an item with the given JSON and returns the stored item.
+    public func editItem(id: String, _ item: [String: Any], session: String) throws -> [String: Any] {
+        try write(["edit", "item", id], item, session: session, what: "bw edit item")
+    }
+
+    private func write(_ args: [String], _ item: [String: Any], session: String, what: String) throws -> [String: Any] {
+        var json = try JSONSerialization.data(withJSONObject: item)
+        defer { json.resetBytes(in: 0..<json.count) }
+        var encoded = json.base64EncodedData()
+        defer { encoded.resetBytes(in: 0..<encoded.count) }
+        let result = try run(args, session: session, stdin: encoded)
+        guard result.status == 0,
+              let stored = try? JSONSerialization.jsonObject(with: result.stdout) as? [String: Any] else {
+            throw failure(result, what)
+        }
+        return stored
     }
 }
 

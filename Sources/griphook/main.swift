@@ -11,6 +11,10 @@ MainActor.assumeIsolated {
         exit(Delivery(root: Paths.current().tempRoot).runCleanup(arguments: rest))
     case "ask":
         Ask.run(rest)
+    case "create":
+        Change.run(.create, rest)
+    case "update":
+        Change.run(.update, rest)
     case "search":
         HumanCommands.search(rest)
     case "timeout":

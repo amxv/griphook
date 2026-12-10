@@ -17,6 +17,7 @@ public enum ReleaseStage: Sendable {
     case touchID
     case waitingForOtherRequest
     case fetching
+    case saving
 }
 
 /// Mappings grouped by vault item, in request order.
@@ -89,8 +90,16 @@ public struct Releaser: @unchecked Sendable {
             return try mappings.map { ($0.name, try cheapValue($0)) }
         }
 
+        return try withUnlockedVault(reason: touchIDReason(mappings: mappings), stage: stage) { session in
+            try fetch(mappings, session: session, now: now)
+        }
+    }
+
+    /// One Touch ID, then the vault lock, unlock and sync. `body` runs with the
+    /// session key; the vault locks again afterwards, whatever happens.
+    func withUnlockedVault<T>(reason: String, stage: (ReleaseStage) -> Void, _ body: (String) throws -> T) throws -> T {
         stage(.touchID)
-        var master = try openMaster(touchIDReason(mappings: mappings))
+        var master = try openMaster(reason)
         defer { master.resetBytes(in: 0..<master.count) }
 
         let lock = VaultLock(paths: paths, bitwarden: bitwarden)
@@ -106,8 +115,20 @@ public struct Releaser: @unchecked Sendable {
             forgetMaster()
             throw GriphookError.setupInvalid(message)
         }
+        master.resetBytes(in: 0..<master.count)
         try bitwarden.sync(session: session)
+        return try body(session)
+    }
 
+    /// Refreshes `index.json` when it is older than `indexMaxAge`, or always with `force`.
+    func refreshIndexIfNeeded(session: String, now: Date, force: Bool = false) {
+        let index = VaultIndex.load(paths)
+        if force || index == nil || now.timeIntervalSince(index!.builtAt) > indexMaxAge {
+            try? VaultIndex.refresh(bitwarden: bitwarden, session: session, paths: paths, now: now)
+        }
+    }
+
+    private func fetch(_ mappings: [Mapping], session: String, now: () -> Date) throws -> [(name: String, value: String)] {
         var items: [String: [String: Any]] = [:]
         var missing: [String] = []
         for mapping in mappings where items[mapping.item.id] == nil {
@@ -118,10 +139,7 @@ public struct Releaser: @unchecked Sendable {
             }
         }
 
-        let index = VaultIndex.load(paths)
-        if !missing.isEmpty || index == nil || now().timeIntervalSince(index!.builtAt) > indexMaxAge {
-            try? VaultIndex.refresh(bitwarden: bitwarden, session: session, paths: paths, now: now())
-        }
+        refreshIndexIfNeeded(session: session, now: now(), force: !missing.isEmpty)
         if let name = missing.first {
             throw GriphookError.itemMissing("\(name) is no longer in the vault. Pick another item.")
         }

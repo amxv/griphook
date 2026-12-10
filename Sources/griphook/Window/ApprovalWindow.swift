@@ -10,13 +10,17 @@ enum AskOutcome {
 struct ApprovalModel {
     let message: String
     let mappings: [Mapping]
+    /// Set for `create` and `update`: the window shows the change instead of mappings.
+    var change: VaultChange? = nil
     let autoDeleteLabel: String
     /// Set when Griphook cannot release anything; the window then only explains what to run.
     let blocker: GriphookError?
+
+    var needsTouchID: Bool { change != nil || Releaser.needsTouchID(mappings) }
 }
 
-/// The request window. It shows the agent's reason and exactly what will be released,
-/// and asks for Touch ID as soon as it opens.
+/// The request window. It shows the agent's reason and exactly what will be released
+/// or changed, and asks for Touch ID as soon as it opens.
 @MainActor
 final class ApprovalWindow: NSObject, NSWindowDelegate {
     private let model: ApprovalModel
@@ -52,7 +56,7 @@ final class ApprovalWindow: NSObject, NSWindowDelegate {
         let root = Style.vstack(spacing: 10)
         root.addArrangedSubview(header(width: width))
         root.setCustomSpacing(12, after: root.arrangedSubviews.last!)
-        root.addArrangedSubview(mappingCard(width: width))
+        root.addArrangedSubview(model.change.map { changeCard($0, width: width) } ?? mappingCard(width: width))
         root.setCustomSpacing(12, after: root.arrangedSubviews.last!)
         root.addArrangedSubview(statusRow(width: width))
         root.setCustomSpacing(14, after: root.arrangedSubviews.last!)
@@ -81,7 +85,8 @@ final class ApprovalWindow: NSObject, NSWindowDelegate {
         row.alignment = .top
         let message = MessageView.make(text: model.message, width: width - 27, maxHeight: messageMaxHeight())
         let inset = message.scrollView == nil ? 0 : MessageView.wellInset.height
-        row.addArrangedSubview(Style.iconSlot(Style.symbol("key.fill", size: 14), firstLineFont: MessageView.font, topInset: inset))
+        row.addArrangedSubview(Style.iconSlot(Style.symbol(model.change == nil ? "key.fill" : "square.and.pencil", size: 14),
+                                              firstLineFont: MessageView.font, topInset: inset))
         row.addArrangedSubview(message.view)
         message.scrollView?.flashScrollers()
         return row
@@ -89,13 +94,12 @@ final class ApprovalWindow: NSObject, NSWindowDelegate {
 
     private func messageMaxHeight() -> CGFloat {
         let visible = (NSScreen.main ?? NSScreen.screens.first)?.visibleFrame.height ?? 800
-        return max(84, min(220, visible - CGFloat(groupByItem(model.mappings).count) * 44 - 260))
+        let rows = model.change == nil ? groupByItem(model.mappings).count : 3
+        return max(84, min(220, visible - CGFloat(rows) * 44 - 260))
     }
 
     /// One line per vault item: "GitHub · mira-okafor" over "Username, password and TOTP".
     private func mappingCard(width: CGFloat) -> NSView {
-        let card = CardView()
-        card.translatesAutoresizingMaskIntoConstraints = false
         let stack = Style.vstack(spacing: 10)
         for group in groupByItem(model.mappings) {
             let row = Style.vstack(spacing: 2)
@@ -109,6 +113,47 @@ final class ApprovalWindow: NSObject, NSWindowDelegate {
         if model.mappings.isEmpty {
             stack.addArrangedSubview(Style.label("Nothing can be released.", size: 12, color: .secondaryLabelColor))
         }
+        return wrapInCard(stack, width: width)
+    }
+
+    /// What the agent wants to write: the action, the item, then where the password comes from.
+    private func changeCard(_ change: VaultChange, width: CGFloat) -> NSView {
+        let stack = Style.vstack(spacing: 8)
+        let action: String
+        let symbol: String
+        var title: String
+        var details: [String] = []
+        switch change {
+        case .create(let login):
+            action = "Save a new login to your vault"
+            symbol = "plus.circle.fill"
+            title = login.name
+            if let username = login.username { details.append("Username: \(username)") }
+            if !login.hosts.isEmpty { details.append("Website: \(login.hosts.joined(separator: ", "))") }
+            details.append("Password: \(login.password.summary)")
+        case .update(let update):
+            action = "Change a password in your vault"
+            symbol = "pencil.circle.fill"
+            title = update.item.name
+            if let username = update.item.username, !username.isEmpty { title += " · \(username)" }
+            details.append("New password: \(update.password.summary)")
+            details.append("The current password stays in the item's password history.")
+            if update.giveOld { details.append("The agent also gets the current password.") }
+        }
+        let actionLabel = Style.label(action, size: 12, weight: .semibold, color: .controlAccentColor)
+        stack.addArrangedSubview(Style.iconBesideText(Style.symbol(symbol, size: 12, color: .controlAccentColor), actionLabel, spacing: 6, iconSize: 14))
+        let body = Style.vstack(spacing: 3)
+        body.addArrangedSubview(Style.label(title, size: 13, weight: .medium))
+        for detail in details {
+            body.addArrangedSubview(Style.wrappingLabel(detail, width: width - 24, size: 11.5))
+        }
+        stack.addArrangedSubview(body)
+        return wrapInCard(stack, width: width)
+    }
+
+    private func wrapInCard(_ stack: NSView, width: CGFloat) -> NSView {
+        let card = CardView()
+        card.translatesAutoresizingMaskIntoConstraints = false
         card.addSubview(stack)
         NSLayoutConstraint.activate([
             stack.leadingAnchor.constraint(equalTo: card.leadingAnchor, constant: 12),
@@ -137,7 +182,7 @@ final class ApprovalWindow: NSObject, NSWindowDelegate {
         cancelButton = Style.button("Cancel", target: self, action: #selector(cancel(_:)))
         cancelButton.keyEquivalent = "\u{1b}"
         row.addArrangedSubview(cancelButton)
-        let needsTouchID = Releaser.needsTouchID(model.mappings)
+        let needsTouchID = model.needsTouchID
         approveButton = Style.button(needsTouchID ? "Approve with Touch ID" : "Give", target: self, action: #selector(approve(_:)))
         approveButton.keyEquivalent = "\r"
         approveButton.isEnabled = false
@@ -178,6 +223,7 @@ final class ApprovalWindow: NSObject, NSWindowDelegate {
         case .touchID: setStatus("Waiting for Touch ID…", symbol: "touchid", color: .secondaryLabelColor)
         case .waitingForOtherRequest: setStatus("Waiting for another Griphook request to finish…", symbol: "hourglass", color: .secondaryLabelColor)
         case .fetching: setStatus("Fetching from Bitwarden…", symbol: "arrow.down.circle", color: .secondaryLabelColor)
+        case .saving: setStatus("Saving to Bitwarden…", symbol: "arrow.up.circle", color: .secondaryLabelColor)
         }
     }
 
@@ -188,7 +234,8 @@ final class ApprovalWindow: NSObject, NSWindowDelegate {
             complete(.delivered(values))
         case .failure(let error as GriphookError):
             if case .touchIDCancelled = error {
-                setStatus("Touch ID was cancelled. Nothing was fetched. Approve to try again.", symbol: "exclamationmark.circle", color: .secondaryLabelColor)
+                let nothing = model.change == nil ? "Nothing was fetched." : "Nothing was changed."
+                setStatus("Touch ID was cancelled. \(nothing) Approve to try again.", symbol: "exclamationmark.circle", color: .secondaryLabelColor)
                 approveButton.isEnabled = true
                 window.makeFirstResponder(approveButton)
             } else {

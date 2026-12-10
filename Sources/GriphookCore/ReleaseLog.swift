@@ -1,7 +1,7 @@
 import Foundation
 
-/// A local record of every release: when, which items and fields, the agent's
-/// reason and which program asked. Never values.
+/// A local record of every release and vault change: when, which items and
+/// fields, the agent's reason and which program asked. Never values.
 public struct ReleaseLogEntry: Codable, Equatable, Sendable {
     public struct Item: Codable, Equatable, Sendable {
         public let id: String
@@ -16,6 +16,8 @@ public struct ReleaseLogEntry: Codable, Equatable, Sendable {
     public let requester: String
     public let touchID: Bool
     public let items: [Item]
+    /// nil for a read; "create" or "update" for a vault change.
+    public let action: String?
 
     public init(time: Date, reason: String, requester: String, mappings: [Mapping]) {
         self.time = time
@@ -29,6 +31,23 @@ public struct ReleaseLogEntry: Codable, Equatable, Sendable {
                               fields: group.fields.map(\.token), names: names))
         }
         self.items = items
+        self.action = nil
+    }
+
+    public init(time: Date, reason: String, requester: String, change: VaultChange, itemID: String) {
+        self.time = time
+        self.reason = reason
+        self.requester = requester
+        self.touchID = true
+        switch change {
+        case .create(let login):
+            action = "create"
+            items = [Item(id: itemID, name: login.name, username: login.username, fields: ["password"], names: [VaultChange.newPasswordName])]
+        case .update(let update):
+            action = "update"
+            let names = [VaultChange.newPasswordName] + (update.giveOld ? [VaultChange.oldPasswordName] : [])
+            items = [Item(id: itemID, name: update.item.name, username: update.item.username, fields: ["password"], names: names)]
+        }
     }
 }
 
@@ -67,10 +86,15 @@ public enum ReleaseLog {
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.timeZone = timeZone
         formatter.dateFormat = "yyyy-MM-dd HH:mm"
-        let items = entry.items.map { item -> String in
+        var items = entry.items.map { item -> String in
             let label = item.username.map { "\(item.name) (\($0))" } ?? item.name
             return "\(label) \(item.fields.joined(separator: ", "))"
         }.joined(separator: "; ")
+        switch entry.action {
+        case "create": items = "saved new login " + items
+        case "update": items = "changed " + items
+        default: break
+        }
         return "\(formatter.string(from: entry.time))  \(items)  by \(entry.requester): \(shortReason(entry.reason))"
     }
 

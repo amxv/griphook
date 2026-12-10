@@ -3,12 +3,17 @@ import Foundation
 /// The help text is the agent contract.
 enum Help {
     static let main = """
-    Griphook lets agents ask a human for credentials from the human's Bitwarden vault.
+    Griphook lets agents ask a human for credentials from the human's Bitwarden vault,
+    and save new or changed passwords there.
 
     Usage:
       griphook search [QUERY]
       griphook ask -m REASON --item ITEM NAME[=FIELD]... [--item ITEM NAME...]
+      griphook create -m REASON --name NAME [--username USER] [--url URL]... PASSWORD
+      griphook update -m REASON --item ITEM [--with-old] PASSWORD
       griphook timeout [DURATION]
+
+      PASSWORD is --generate [GENERATOR OPTIONS] or --password-file FILE.
 
     Commands:
       search    List matching vault items: IDs, names, usernames, websites, folders
@@ -16,7 +21,18 @@ enum Help {
       ask       Ask the human to release credentials. Opens a window and waits for
                 their Touch ID, then prints the path of a private directory with
                 one file per NAME.
+      create    Ask the human to save a new login to the vault.
+      update    Ask the human to change the password of an existing login.
+                Both show the change in a window and wait for Touch ID, then print
+                the path of a private directory holding the new password.
       timeout   Show or set how long delivered files live (default: 60s).
+
+    Generator options (as in `bw generate`; default -uln --length 14):
+      -u, --uppercase        -l, --lowercase        -n, --number
+      -s, --special          --length N (5-128)     --ambiguous (avoid look-alikes)
+      --minNumber N (0-9)    --minSpecial N (0-9)
+      -p, --passphrase       --words N (3-20)       --separator C|space|empty
+      -c, --capitalize       --includeNumber
 
     Example:
       griphook search github
@@ -30,6 +46,7 @@ enum Help {
       EOF
 
     Never print, log or paste credential values. Read them from the files.
+    Run `griphook create --help` and `griphook update --help` before writing.
 
     For the human (agents: do not run these):
       griphook setup [--server URL] [--allow-password]
@@ -39,7 +56,7 @@ enum Help {
       griphook reset
 
     Options:
-      -h, --help      Show help (also: griphook ask --help)
+      -h, --help      Show help (also: griphook ask|create|update --help)
       -v, --version   Show version
     """
 
@@ -85,6 +102,82 @@ enum Help {
       creds=$(griphook ask -m "Deploying the docs site needs the Cloudflare API token." \\
         --item "Cloudflare" CLOUDFLARE_API_TOKEN=field:API_TOKEN)
       CLOUDFLARE_API_TOKEN="$(cat "$creds/CLOUDFLARE_API_TOKEN")" wrangler deploy
+    """
+
+    static let create = """
+    Usage:
+      griphook create -m REASON --name NAME [--username USER] [--url URL]...
+                      (--generate [GENERATOR OPTIONS] | --password-file FILE)
+
+    Asks the human to save a new login item to their vault. A Griphook window shows
+    your reason, the name, username, websites and where the password comes from,
+    and the human approves with Touch ID. Nothing is saved until they approve.
+
+    Arguments:
+      -m, --message REASON   Required. Why you are saving it, shown verbatim.
+      --name NAME            Required. The item name, for example "Netflix".
+      --username USER        The login's username or email.
+      --url URL              A website for the login. Repeatable.
+      --generate             Have Bitwarden generate the password after approval.
+                             Generator options imply --generate:
+                               -u -l -n -s --length N --minNumber N --minSpecial N
+                               --ambiguous, or -p --words N --separator C -c
+                               --includeNumber. Default: -uln --length 14.
+      --password-file FILE   Use the password in FILE (- for stdin), for example
+                             one the website chose. One trailing newline is dropped.
+
+    Output:
+      stdout  The path of a private directory (mode 0700) with one file, password
+              (mode 0600): the saved password, no newline.
+      stderr  What was saved and the password length. Never the value.
+
+    Exit codes: 0 saved, 1 error, 2 usage error or cancelled.
+
+    Refuses when the vault already has a login with the same name and username;
+    use `griphook update` for that item instead.
+
+    Example (signing up for a new account):
+      new=$(griphook create -m "Creating the Northwind staging account you asked for." \\
+        --name "Northwind staging" --username mira@example.com \\
+        --url https://staging.northwind.example --generate -ulns --length 24)
+      # use "$new/password" in the sign-up form
+    """
+
+    static let update = """
+    Usage:
+      griphook update -m REASON --item ITEM [--with-old]
+                      (--generate [GENERATOR OPTIONS] | --password-file FILE)
+
+    Asks the human to change the password of an existing login item. A Griphook
+    window shows your reason, the item and where the new password comes from, and
+    the human approves with Touch ID. Bitwarden keeps the replaced password in the
+    item's password history.
+
+    Arguments:
+      -m, --message REASON   Required. Why you are changing it, shown verbatim.
+      -i, --item ITEM        Required. An item ID from `griphook search`, or an exact
+                             item name when only one item has it.
+      --with-old             Also deliver the current password as old_password, for
+                             a website's change-password form. Same Touch ID.
+      --generate             Have Bitwarden generate the new password after
+                             approval. Generator options imply --generate (see
+                             `griphook create --help`). Default: -uln --length 14.
+      --password-file FILE   Use the password in FILE (- for stdin).
+
+    Output:
+      stdout  The path of a private directory (mode 0700) holding password (the
+              new one) and, with --with-old, old_password. Mode 0600, no newline.
+      stderr  What changed and the lengths. Never values.
+
+    Exit codes: 0 changed, 1 error, 2 usage error or cancelled.
+
+    Changing a website password: save the new one to the vault first, then change
+    it on the website. If the website step fails, the old password is still in the
+    item's password history, and the human can restore it.
+      pw=$(griphook update -m "Rotating the GitHub password after the leak alert." \\
+        --item 2f6c1b0e-... --with-old --generate -ulns --length 24)
+      # fill the form from "$pw/old_password" and "$pw/password" right away;
+      # the directory auto-deletes after the timeout.
     """
 
     static let search = """

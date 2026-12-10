@@ -9,20 +9,26 @@ public struct ProcessResult: Sendable {
     public var stderrText: String { String(decoding: stderr, as: UTF8.self) }
 }
 
-/// Runs a program with stdin on /dev/null and captured stdout and stderr.
-/// `fd3` is written to a pipe the child inherits as descriptor 3, so a secret
-/// never appears in arguments or the environment.
-public func runProcess(_ executable: String, _ arguments: [String], environment: [String: String], fd3: Data? = nil) throws -> ProcessResult {
+/// Runs a program with captured stdout and stderr. stdin is `stdin` through a
+/// pipe, or /dev/null. `fd3` is written to a pipe the child inherits as
+/// descriptor 3. Either way a secret never appears in arguments or the environment.
+public func runProcess(_ executable: String, _ arguments: [String], environment: [String: String], fd3: Data? = nil, stdin: Data? = nil) throws -> ProcessResult {
     var outPipe: [Int32] = [-1, -1]
     var errPipe: [Int32] = [-1, -1]
     var secretPipe: [Int32] = [-1, -1]
+    var inPipe: [Int32] = [-1, -1]
     guard pipe(&outPipe) == 0, pipe(&errPipe) == 0 else { throw GriphookError.io("could not create pipes") }
     if fd3 != nil, pipe(&secretPipe) != 0 { throw GriphookError.io("could not create pipes") }
+    if stdin != nil, pipe(&inPipe) != 0 { throw GriphookError.io("could not create pipes") }
 
     var actions: posix_spawn_file_actions_t? = nil
     posix_spawn_file_actions_init(&actions)
     defer { posix_spawn_file_actions_destroy(&actions) }
-    posix_spawn_file_actions_addopen(&actions, 0, "/dev/null", O_RDONLY, 0)
+    if stdin != nil {
+        posix_spawn_file_actions_adddup2(&actions, inPipe[0], 0)
+    } else {
+        posix_spawn_file_actions_addopen(&actions, 0, "/dev/null", O_RDONLY, 0)
+    }
     posix_spawn_file_actions_adddup2(&actions, outPipe[1], 1)
     posix_spawn_file_actions_adddup2(&actions, errPipe[1], 2)
     if fd3 != nil { posix_spawn_file_actions_adddup2(&actions, secretPipe[0], 3) }
@@ -45,28 +51,34 @@ public func runProcess(_ executable: String, _ arguments: [String], environment:
     close(outPipe[1])
     close(errPipe[1])
     if fd3 != nil { close(secretPipe[0]) }
+    if stdin != nil { close(inPipe[0]) }
     guard rc == 0 else {
         close(outPipe[0]); close(errPipe[0])
         if fd3 != nil { close(secretPipe[1]) }
+        if stdin != nil { close(inPipe[1]) }
         throw GriphookError.bitwarden("could not run \(executable): \(String(cString: strerror(rc)))")
     }
 
+    // Ignore SIGPIPE from a child that exits without reading.
+    if fd3 != nil || stdin != nil { signal(SIGPIPE, SIG_IGN) }
     if let fd3 {
-        // Ignore SIGPIPE from a child that exits without reading.
-        signal(SIGPIPE, SIG_IGN)
-        fd3.withUnsafeBytes { buffer in
-            var offset = 0
-            while offset < buffer.count {
-                let n = write(secretPipe[1], buffer.baseAddress! + offset, buffer.count - offset)
-                if n <= 0 { break }
-                offset += n
-            }
-        }
+        writeAll(fd3, to: secretPipe[1])
         close(secretPipe[1])
     }
 
     let group = DispatchGroup()
     let box = OutputBox()
+    if let stdin {
+        // Written on another thread so a child that writes output before
+        // reading all of its input cannot deadlock against us.
+        let fd = inPipe[1]
+        group.enter()
+        DispatchQueue.global().async {
+            writeAll(stdin, to: fd)
+            close(fd)
+            group.leave()
+        }
+    }
     group.enter()
     DispatchQueue.global().async {
         box.stderr = readAll(errPipe[0])
@@ -86,6 +98,18 @@ public func runProcess(_ executable: String, _ arguments: [String], environment:
 private final class OutputBox: @unchecked Sendable {
     var stdout = Data()
     var stderr = Data()
+}
+
+private func writeAll(_ data: Data, to fd: Int32) {
+    data.withUnsafeBytes { buffer in
+        var offset = 0
+        while offset < buffer.count {
+            let n = write(fd, buffer.baseAddress! + offset, buffer.count - offset)
+            if n < 0 && errno == EINTR { continue }
+            if n <= 0 { break }
+            offset += n
+        }
+    }
 }
 
 private func readAll(_ fd: Int32) -> Data {
