@@ -54,9 +54,12 @@ final class WriteRequestTests: XCTestCase {
             (.create, ["-m", "why", "--generate"]),                         // no name
             (.create, ["-m", "why", "--name", "X"]),                        // no password source
             (.update, ["-m", "why", "--generate"]),                         // no item
+            (.update, ["-m", "why", "--item", "gh"]),                       // nothing to change
+            (.update, ["-m", "why", "--item", "gh", "--username", "x", "--with-old"]), // --with-old without a password
             (.update, ["-m", "why", "--item", "gh", "-u", "--password-file", "f"]),
             (.create, ["-m", "why", "--name", "X", "--with-old", "--generate"]),
             (.update, ["-m", "why", "--item", "gh", "--name", "X", "--generate"]),
+            (.create, ["-m", "why", "--name", "X", "--remove-url", "a.com", "--generate"]),
             (.create, ["-m", "why", "--name", "X", "--url", "not a url", "--generate"]),
         ]
         for (command, args) in cases {
@@ -83,13 +86,34 @@ final class WriteRequestTests: XCTestCase {
         XCTAssertThrowsError(try index.change(for: .update, note))
     }
 
+    func testUpdateUsernameAndWebsitesWithoutPassword() throws {
+        let gh = sampleItem(id: "gh", name: "GitHub", username: "mira-okafor") // hosts: github.com
+        let index = VaultIndex(builtAt: Date(), items: [gh])
+        let request = try parseWriteArguments(.update, ["-m", "w", "--item", "gh", "--username", "mira",
+                                                        "--url", "gist.github.com", "--url", "https://github.com/login",
+                                                        "--remove-url", "github.com"])
+        guard case .update(let update) = try index.change(for: .update, request) else { return XCTFail() }
+        XCTAssertNil(update.password)
+        XCTAssertEqual(update.username, "mira")
+        XCTAssertEqual(update.removeHosts, ["github.com"])
+        XCTAssertEqual(update.addURIs, ["https://gist.github.com", "https://github.com/login"], "re-adding a removed host is allowed")
+        XCTAssertEqual(update.hostsAfter, ["gist.github.com", "github.com"])
+        XCTAssertEqual(VaultChange.update(update).touchIDReason, "change the username and websites of GitHub (mira-okafor) in your vault")
+
+        // Adding a host it already has, or the same username, is a no-op and refused.
+        let noop = try parseWriteArguments(.update, ["-m", "w", "--item", "gh", "--username", "mira-okafor", "--url", "github.com"])
+        XCTAssertThrowsError(try index.change(for: .update, noop))
+        let missing = try parseWriteArguments(.update, ["-m", "w", "--item", "gh", "--remove-url", "gitlab.com"])
+        XCTAssertThrowsError(try index.change(for: .update, missing))
+    }
+
     func testTouchIDReasons() throws {
         let gh = sampleItem(id: "gh", name: "GitHub", username: "mira-okafor")
         let options = try GeneratorOptions(arguments: [])
-        XCTAssertEqual(VaultChange.update(PasswordChange(item: gh, password: .generate(options), giveOld: false)).touchIDReason,
+        XCTAssertEqual(VaultChange.update(LoginUpdate(item: gh, password: .generate(options), giveOld: false)).touchIDReason,
                        "change the password of GitHub (mira-okafor) in your vault")
-        XCTAssertEqual(VaultChange.update(PasswordChange(item: gh, password: .generate(options), giveOld: true)).touchIDReason,
-                       "change the password of GitHub (mira-okafor) and give an agent the old one")
+        XCTAssertEqual(VaultChange.update(LoginUpdate(item: gh, password: .generate(options), giveOld: true)).touchIDReason,
+                       "change the password of GitHub (mira-okafor) and give an agent the old password")
         XCTAssertEqual(VaultChange.create(NewLogin(name: "Northwind", username: nil, uris: [], password: .supplied("x"))).touchIDReason,
                        "save a new login, Northwind, to your vault")
     }
@@ -100,7 +124,7 @@ final class VaultWriteTests: XCTestCase {
         let fake = try FakeBitwarden()
         let index = try fake.buildIndex()
         var reasons: [String] = []
-        let change = VaultChange.update(PasswordChange(item: index.item(id: "gh")!, password: .generate(try GeneratorOptions(arguments: ["-ulns"])), giveOld: true))
+        let change = VaultChange.update(LoginUpdate(item: index.item(id: "gh")!, password: .generate(try GeneratorOptions(arguments: ["-ulns"])), giveOld: true))
         let result = try fake.releaser(openMaster: { reason in
             reasons.append(reason)
             return Data(fake.password.utf8)
@@ -117,6 +141,20 @@ final class VaultWriteTests: XCTestCase {
         XCTAssertEqual((saved["login"] as! [String: Any])["password"] as? String, result.values[0].value)
         XCTAssertEqual((saved["login"] as! [String: Any])["username"] as? String, "mira-okafor", "other fields kept")
         XCTAssertEqual((saved["fields"] as? [[String: Any]])?.count, 1)
+    }
+
+    func testUpdateUsernameAndWebsitesKeepsPassword() throws {
+        let fake = try FakeBitwarden()
+        let index = try fake.buildIndex()
+        let update = LoginUpdate(item: index.item(id: "gh")!, username: "mira", addURIs: ["https://gist.github.com"], removeHosts: ["github.com"])
+        let result = try fake.releaser().apply(.update(update))
+        XCTAssertTrue(result.values.isEmpty, "no password, nothing to deliver")
+        XCTAssertEqual(fake.calls, ["unlock", "sync", "get", "edit", "list", "list", "lock"])
+        let saved = try JSONSerialization.jsonObject(with: Data(contentsOf: fake.dir.appendingPathComponent("item-gh.json"))) as! [String: Any]
+        let login = saved["login"] as! [String: Any]
+        XCTAssertEqual(login["password"] as? String, "gh-PASS-value")
+        XCTAssertEqual(login["username"] as? String, "mira")
+        XCTAssertEqual((login["uris"] as? [[String: Any]])?.compactMap { $0["uri"] as? String }, ["https://gist.github.com"])
     }
 
     func testCreateSuppliedPasswordRefreshesIndex() throws {
@@ -136,7 +174,7 @@ final class VaultWriteTests: XCTestCase {
     func testCancelledTouchIDWritesNothing() throws {
         let fake = try FakeBitwarden()
         let index = try fake.buildIndex()
-        let change = VaultChange.update(PasswordChange(item: index.item(id: "gh")!, password: .supplied("x-new"), giveOld: false))
+        let change = VaultChange.update(LoginUpdate(item: index.item(id: "gh")!, password: .supplied("x-new"), giveOld: false))
         XCTAssertThrowsError(try fake.releaser(openMaster: { _ in throw GriphookError.touchIDCancelled }).apply(change))
         XCTAssertEqual(fake.calls, [])
     }
@@ -144,7 +182,7 @@ final class VaultWriteTests: XCTestCase {
     func testSamePasswordIsRefusedBeforeWriting() throws {
         let fake = try FakeBitwarden()
         let index = try fake.buildIndex()
-        let change = VaultChange.update(PasswordChange(item: index.item(id: "gh")!, password: .supplied("gh-PASS-value"), giveOld: false))
+        let change = VaultChange.update(LoginUpdate(item: index.item(id: "gh")!, password: .supplied("gh-PASS-value"), giveOld: false))
         XCTAssertThrowsError(try fake.releaser().apply(change))
         XCTAssertFalse(fake.calls.contains("edit"))
         XCTAssertEqual(fake.calls.last, "lock")
@@ -153,7 +191,7 @@ final class VaultWriteTests: XCTestCase {
     func testChangeLogEntryHasNoValues() throws {
         let gh = sampleItem(id: "gh", name: "GitHub", username: "mira-okafor")
         let entry = ReleaseLogEntry(time: Date(timeIntervalSince1970: 0), reason: "Rotate", requester: "claude",
-                                    change: .update(PasswordChange(item: gh, password: .supplied("SECRET-x"), giveOld: true)), itemID: "gh")
+                                    change: .update(LoginUpdate(item: gh, password: .supplied("SECRET-x"), giveOld: true)), itemID: "gh")
         let line = String(decoding: try ReleaseLog.encoder().encode(entry), as: UTF8.self)
         XCTAssertFalse(line.contains("SECRET-x"))
         XCTAssertEqual(entry.action, "update")

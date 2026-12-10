@@ -45,8 +45,10 @@ public struct ReleaseLogEntry: Codable, Equatable, Sendable {
             items = [Item(id: itemID, name: login.name, username: login.username, fields: ["password"], names: [VaultChange.newPasswordName])]
         case .update(let update):
             action = "update"
-            let names = [VaultChange.newPasswordName] + (update.giveOld ? [VaultChange.oldPasswordName] : [])
-            items = [Item(id: itemID, name: update.item.name, username: update.item.username, fields: ["password"], names: names)]
+            var names: [String] = []
+            if update.password != nil { names.append(VaultChange.newPasswordName) }
+            if update.giveOld { names.append(VaultChange.oldPasswordName) }
+            items = [Item(id: itemID, name: update.item.name, username: update.item.username, fields: update.fieldTokens, names: names)]
         }
     }
 }

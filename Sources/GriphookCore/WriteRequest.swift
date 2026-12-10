@@ -5,10 +5,12 @@ public struct WriteRequest: Equatable, Sendable {
     public var message = ""
     /// update: the item ID or exact name.
     public var item: String?
-    /// create: the new item's name, username and websites.
+    /// create: the new item's name. create and update: username and websites to add.
     public var name: String?
     public var username: String?
     public var uris: [String] = []
+    /// update: hosts whose websites are removed.
+    public var removeHosts: [String] = []
     public var password: PasswordSource?
     public var giveOld = false
 }
@@ -66,8 +68,12 @@ public func parseWriteArguments(_ command: WriteCommand, _ args: [String],
         case (.update, "-i"), (.update, "--item"): request.item = try value(flag, inline).trimmingCharacters(in: .whitespaces)
         case (.update, "--with-old"): request.giveOld = true
         case (.create, "--name"): request.name = try value(flag, inline).trimmingCharacters(in: .whitespacesAndNewlines)
-        case (.create, "--username"): request.username = try value(flag, inline).trimmingCharacters(in: .whitespacesAndNewlines)
-        case (.create, "--url"): request.uris.append(try normalizedURI(try value(flag, inline)))
+        case (_, "--username"): request.username = try value(flag, inline).trimmingCharacters(in: .whitespacesAndNewlines)
+        case (_, "--url"): request.uris.append(try normalizedURI(try value(flag, inline)))
+        case (.update, "--remove-url"):
+            let text = try value(flag, inline)
+            guard let host = hostOf(text) else { throw GriphookError.usage("--remove-url \(text) is not a website address.") }
+            request.removeHosts.append(host)
         default:
             throw GriphookError.usage(arg.hasPrefix("-") ? "Unknown option \(arg). \(help)" : "Unexpected argument \(arg). \(help)")
         }
@@ -89,6 +95,9 @@ public func parseWriteArguments(_ command: WriteCommand, _ args: [String],
         guard let item = request.item, !item.isEmpty else {
             throw GriphookError.usage("griphook update needs --item ITEM: an item ID or exact name from `griphook search`.")
         }
+        if request.username?.isEmpty == true {
+            throw GriphookError.usage("--username needs a value.")
+        }
     }
 
     if let passwordFile {
@@ -98,8 +107,16 @@ public func parseWriteArguments(_ command: WriteCommand, _ args: [String],
         request.password = .supplied(try readSuppliedPassword(passwordFile, readFile: readFile))
     } else if generate || !generatorArgs.isEmpty {
         request.password = .generate(try GeneratorOptions(arguments: generatorArgs))
-    } else {
-        throw GriphookError.usage("Say where the new password comes from: --generate [OPTIONS] or --password-file FILE. \(help)")
+    } else if command == .create {
+        throw GriphookError.usage("Say where the password comes from: --generate [OPTIONS] or --password-file FILE. \(help)")
+    }
+    if command == .update {
+        if request.password == nil && request.username == nil && request.uris.isEmpty && request.removeHosts.isEmpty {
+            throw GriphookError.usage("Nothing to change. Pass a new password (--generate or --password-file), --username, --url or --remove-url. \(help)")
+        }
+        if request.giveOld && request.password == nil {
+            throw GriphookError.usage("--with-old needs a new password (--generate or --password-file).")
+        }
     }
     return request
 }
@@ -138,9 +155,9 @@ func normalizedURI(_ text: String) throws -> String {
 extension VaultIndex {
     /// Turns a parsed request into the change the human approves.
     public func change(for command: WriteCommand, _ request: WriteRequest) throws -> VaultChange {
-        guard let password = request.password else { throw GriphookError.usage("No new password.") }
         switch command {
         case .create:
+            guard let password = request.password else { throw GriphookError.usage("No password.") }
             let name = request.name ?? ""
             let username = request.username
             if let existing = items.first(where: {
@@ -152,8 +169,27 @@ extension VaultIndex {
             return .create(NewLogin(name: name, username: username, uris: request.uris, password: password))
         case .update:
             let item = try resolve(request.item ?? "")
-            guard item.type == 1 else { throw GriphookError.usage("\(item.name) is not a login item, so it has no password to change.") }
-            return .update(PasswordChange(item: item, password: password, giveOld: request.giveOld))
+            guard item.type == 1 else { throw GriphookError.usage("\(item.name) is not a login item, so it has no password, username or websites to change.") }
+            var username = request.username
+            if let wanted = username, wanted == (item.username ?? "") { username = nil }
+            for host in request.removeHosts where !item.hosts.contains(host) {
+                throw GriphookError.usage("\(item.name) has no website \(host). Its websites: \(item.hosts.isEmpty ? "none" : item.hosts.joined(separator: ", ")).")
+            }
+            let removed = Set(request.removeHosts)
+            let kept = item.hosts.filter { !removed.contains($0) }
+            var addURIs: [String] = []
+            var added: [String] = []
+            for uri in request.uris {
+                guard let host = hostOf(uri), !kept.contains(host), !added.contains(host) else { continue }
+                addURIs.append(uri)
+                added.append(host)
+            }
+            let update = LoginUpdate(item: item, password: request.password, username: username,
+                                     addURIs: addURIs, removeHosts: Array(removed.intersection(item.hosts)).sorted(), giveOld: request.giveOld)
+            guard !update.changedParts.isEmpty else {
+                throw GriphookError.usage("\(item.name) already has that username and those websites. Nothing to change.")
+            }
+            return .update(update)
         }
     }
 }

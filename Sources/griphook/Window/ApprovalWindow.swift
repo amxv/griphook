@@ -132,12 +132,25 @@ final class ApprovalWindow: NSObject, NSWindowDelegate {
             if !login.hosts.isEmpty { details.append("Website: \(login.hosts.joined(separator: ", "))") }
             details.append("Password: \(login.password.summary)")
         case .update(let update):
-            action = "Change a password in your vault"
+            let passwordOnly = update.changedParts == ["password"]
+            action = passwordOnly ? "Change a password in your vault" : "Update a login in your vault"
             symbol = "pencil.circle.fill"
             title = update.item.name
             if let username = update.item.username, !username.isEmpty { title += " · \(username)" }
-            details.append("New password: \(update.password.summary)")
-            details.append("The current password stays in the item's password history.")
+            if let password = update.password {
+                details.append("New password: \(password.summary)")
+            }
+            if let username = update.username {
+                details.append("Username: \(update.item.username ?? "none") → \(username)")
+            }
+            if update.changesWebsites {
+                let before = update.item.hosts.isEmpty ? "none" : update.item.hosts.joined(separator: ", ")
+                let after = update.hostsAfter.isEmpty ? "none" : update.hostsAfter.joined(separator: ", ")
+                details.append("Autofill websites: \(before) → \(after)")
+            }
+            if update.password != nil {
+                details.append("The current password stays in the item's password history.")
+            }
             if update.giveOld { details.append("The agent also gets the current password.") }
         }
         let actionLabel = Style.label(action, size: 12, weight: .semibold, color: .controlAccentColor)

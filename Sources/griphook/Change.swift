@@ -60,6 +60,11 @@ enum Change {
                 if !Ask.appendToLog(entry, paths: paths) {
                     heading.append("Warning: could not write Griphook's release log.")
                 }
+                if values.isEmpty {
+                    // Nothing secret to hand over: no directory, empty stdout.
+                    FileHandle.standardError.write(Data((heading.joined(separator: "\n") + "\n").utf8))
+                    exit(ExitCode.delivered.rawValue)
+                }
                 Ask.deliver(values, config: config, paths: paths, log: nil, notes: [], heading: heading)
             case .cancelled:
                 Ask.fail(GriphookError.cancelled)
@@ -75,9 +80,22 @@ enum Change {
         case .create(let login):
             return "Saved a new login, \(login.label), to the vault."
         case .update(let update):
-            return "Changed the password of \(itemLabel(update.item)) in the vault. The old one is in the item's password history."
+            var parts: [String] = []
+            if update.password != nil { parts.append("new password") }
+            if let username = update.username { parts.append("username \(username)") }
+            if update.changesWebsites {
+                parts.append("websites \(update.hostsAfter.isEmpty ? "none" : update.hostsAfter.joined(separator: ", "))")
+            }
+            var line = "Updated \(itemLabel(update.item)) in the vault: \(joinedWords(parts))."
+            if update.password != nil { line += " The old password is in the item's password history." }
+            return line
         }
     }
+}
+
+/// "a, b and c"
+private func joinedWords(_ parts: [String]) -> String {
+    parts.count <= 1 ? parts.joined() : parts.dropLast().joined(separator: ", ") + " and " + parts.last!
 }
 
 /// Carries the touched item's ID from the release thread to the log.

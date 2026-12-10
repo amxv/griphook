@@ -7,6 +7,10 @@ category: Start
 
 # Changelog
 
+## 0.3.1 (2026-12-10)
+
+- `griphook update` also changes a login's username (`--username`) and autofill websites (`--url` to add, `--remove-url` to remove), alone or with a new password, in one Touch ID. The window shows each change as before and after.
+
 ## 0.3.0 (2026-12-10)
 
 - `griphook create` saves a new login to the vault, and `griphook update` changes a login's password. The window names the action and the item, and one Touch ID approves it.

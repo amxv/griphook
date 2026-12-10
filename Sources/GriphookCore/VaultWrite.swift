@@ -27,24 +27,56 @@ public struct NewLogin: Equatable, Sendable {
     }
 }
 
-/// A new password for an existing login item.
-public struct PasswordChange: Equatable, Sendable {
+/// Changes to an existing login item: its password, username and autofill websites.
+public struct LoginUpdate: Equatable, Sendable {
     public let item: IndexItem
-    public let password: PasswordSource
+    public let password: PasswordSource?
+    public let username: String?
+    /// Websites to add, as full URIs.
+    public let addURIs: [String]
+    /// Hosts whose websites are removed.
+    public let removeHosts: [String]
     /// Also deliver the password being replaced, for a website's change-password form.
     public let giveOld: Bool
 
-    public init(item: IndexItem, password: PasswordSource, giveOld: Bool) {
+    public init(item: IndexItem, password: PasswordSource? = nil, username: String? = nil,
+                addURIs: [String] = [], removeHosts: [String] = [], giveOld: Bool = false) {
         self.item = item
         self.password = password
+        self.username = username
+        self.addURIs = addURIs
+        self.removeHosts = removeHosts
         self.giveOld = giveOld
+    }
+
+    public var changesWebsites: Bool { !addURIs.isEmpty || !removeHosts.isEmpty }
+
+    /// "password, username and websites"
+    public var changedParts: [String] {
+        var parts: [String] = []
+        if password != nil { parts.append("password") }
+        if username != nil { parts.append("username") }
+        if changesWebsites { parts.append("websites") }
+        return parts
+    }
+
+    /// The item's hosts after the change.
+    public var hostsAfter: [String] {
+        var hosts = item.hosts.filter { !removeHosts.contains($0) }
+        for uri in addURIs { if let host = hostOf(uri), !hosts.contains(host) { hosts.append(host) } }
+        return hosts
+    }
+
+    /// Index field tokens the change touches, for the release log.
+    var fieldTokens: [String] {
+        changedParts.map { $0 == "websites" ? "website" : $0 }
     }
 }
 
 /// A change to the vault that the human approves with Touch ID.
 public enum VaultChange: Equatable, Sendable {
     case create(NewLogin)
-    case update(PasswordChange)
+    case update(LoginUpdate)
 
     /// The file names delivered after the change.
     public static let newPasswordName = "password"
@@ -55,9 +87,9 @@ public enum VaultChange: Equatable, Sendable {
         switch self {
         case .create(let login):
             return "save a new login, \(login.label), to your vault"
-        case .update(let change):
-            let base = "change the password of \(itemLabel(change.item))"
-            return change.giveOld ? base + " and give an agent the old one" : base + " in your vault"
+        case .update(let update):
+            let base = "change the \(joinedList(update.changedParts)) of \(itemLabel(update.item))"
+            return update.giveOld ? base + " and give an agent the old password" : base + " in your vault"
         }
     }
 }
@@ -120,7 +152,7 @@ extension Releaser {
         return ChangeResult(values: [(VaultChange.newPasswordName, password)], itemID: id)
     }
 
-    private func update(_ change: PasswordChange, session: String, now: Date, stage: (ReleaseStage) -> Void) throws -> ChangeResult {
+    private func update(_ change: LoginUpdate, session: String, now: Date, stage: (ReleaseStage) -> Void) throws -> ChangeResult {
         guard var item = try bitwarden.getItem(id: change.item.id, session: session) else {
             refreshIndexIfNeeded(session: session, now: now, force: true)
             throw GriphookError.itemMissing("\(change.item.name) is no longer in the vault. Pick another item.")
@@ -132,19 +164,43 @@ extension Releaser {
         if change.giveOld && old.isEmpty {
             throw GriphookError.itemMissing("\(change.item.name) has no current password to give.")
         }
-        let password = try newPassword(change.password)
-        if password == old {
-            throw GriphookError.usage("The new password is the same as the current one. Nothing was changed.")
+        var password: String?
+        if let source = change.password {
+            let value = try newPassword(source)
+            if value == old {
+                throw GriphookError.usage("The new password is the same as the current one. Nothing was changed.")
+            }
+            login["password"] = value
+            password = value
         }
-        login["password"] = password
+        if let username = change.username {
+            login["username"] = username
+        }
+        var expectedHosts: Set<String> = []
+        if change.changesWebsites {
+            var uris = (login["uris"] as? [[String: Any]] ?? []).filter { entry in
+                guard let host = (entry["uri"] as? String).flatMap(hostOf) else { return true }
+                return !change.removeHosts.contains(host)
+            }
+            for uri in change.addURIs { uris.append(["match": NSNull(), "uri": uri]) }
+            login["uris"] = uris
+            expectedHosts = Set(uris.compactMap { ($0["uri"] as? String).flatMap(hostOf) })
+        }
         item["login"] = login
         stage(.saving)
         let stored = try bitwarden.editItem(id: change.item.id, item, session: session)
-        guard (stored["login"] as? [String: Any])?["password"] as? String == password else {
-            throw GriphookError.bitwarden("Bitwarden did not confirm the new password. Check the item before trying again.")
+        let storedLogin = stored["login"] as? [String: Any]
+        let storedHosts = Set((storedLogin?["uris"] as? [[String: Any]] ?? []).compactMap { ($0["uri"] as? String).flatMap(hostOf) })
+        guard password == nil || storedLogin?["password"] as? String == password,
+              change.username == nil || storedLogin?["username"] as? String == change.username,
+              !change.changesWebsites || storedHosts == expectedHosts else {
+            throw GriphookError.bitwarden("Bitwarden did not confirm the change. Check the item before trying again.")
         }
-        refreshIndexIfNeeded(session: session, now: now, force: !change.item.hasPassword)
-        var values = [(name: VaultChange.newPasswordName, value: password)]
+        // Usernames and websites are in the index, so refresh it for search.
+        refreshIndexIfNeeded(session: session, now: now,
+                             force: change.username != nil || change.changesWebsites || (password != nil && !change.item.hasPassword))
+        var values: [(name: String, value: String)] = []
+        if let password { values.append((VaultChange.newPasswordName, password)) }
         if change.giveOld { values.append((VaultChange.oldPasswordName, old)) }
         return ChangeResult(values: values, itemID: change.item.id)
     }

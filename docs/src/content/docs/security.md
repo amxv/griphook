@@ -23,7 +23,7 @@ One release goes like this:
 2. Griphook takes a file lock, unlocks its own `bw` login with the password written to a pipe, syncs, and fetches exactly the requested items.
 3. It runs `bw lock` straight away, including after an error or a signal, then writes the files and adds a line to the release log.
 
-A change from `griphook create` or `griphook update` goes the same way. The window names the action and the item, Touch ID approves exactly that change, and Griphook hands `bw` the item on stdin, never in arguments. An update touches only the login's password, and Bitwarden keeps the replaced password in the item's password history, so a bad change can be undone in Bitwarden.
+A change from `griphook create` or `griphook update` goes the same way. The window names the action and the item, Touch ID approves exactly that change, and Griphook hands `bw` the item on stdin, never in arguments. An update touches only the fields the window lists (password, username, autofill websites), and Bitwarden keeps the replaced password in the item's password history, so a bad change can be undone in Bitwarden.
 
 The master password and session key live only in Griphook's memory for those few seconds. The session key reaches `bw` children through their environment, never their arguments.
 
