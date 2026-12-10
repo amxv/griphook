@@ -1,5 +1,8 @@
 ---
 import BaseLayout from "zuedocs/layouts/BaseLayout.astro";
+import "@fontsource/hedvig-letters-serif/400.css";
+import "@fontsource-variable/host-grotesk";
+import "@fontsource/fragment-mono/400.css";
 import { primaryNav, siteConfig } from "../data/docs";
 
 const install = "curl -fsSL https://griphook.ashray.xyz/install.sh | bash";
@@ -98,8 +101,12 @@ const install = "curl -fsSL https://griphook.ashray.xyz/install.sh | bash";
     --win-soft: #6e6e73;
     --chip: #ececee;
     --accent: #0a66d8;
-    --sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", Helvetica, Arial, sans-serif;
-    --mono: ui-monospace, "SF Mono", Menlo, monospace;
+    /* The same typefaces as the agentbox landing page. */
+    --display: "Hedvig Letters Serif", "Iowan Old Style", Georgia, serif;
+    --sans: "Host Grotesk Variable", ui-sans-serif, system-ui, sans-serif;
+    --mono: "Fragment Mono", ui-monospace, "SF Mono", monospace;
+    /* The window and Touch ID sheet mimic macOS, so they keep the system font. */
+    --system: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", sans-serif;
     font-family: var(--sans);
     color: var(--ink);
     background: var(--bg);
@@ -119,9 +126,18 @@ const install = "curl -fsSL https://griphook.ashray.xyz/install.sh | bash";
     --accent: #4c9bff;
   }
 
-  /* The site theme sets display fonts on headings and text; the landing page uses the system font. */
-  .gh :is(h1, h2, p, span, strong, b, div, button) {
+  /* The site theme sets its own fonts on headings and text; override them here. */
+  .gh :is(p, span, strong, b, div, button) {
     font-family: var(--sans);
+  }
+
+  .gh :is(h1, h2) {
+    font-family: var(--display);
+    font-weight: 400;
+  }
+
+  .gh :is(.gh-window, .gh-sheet) :is(p, span, strong, b, div) {
+    font-family: var(--system);
   }
 
   .gh code {
@@ -136,10 +152,9 @@ const install = "curl -fsSL https://griphook.ashray.xyz/install.sh | bash";
   h1 {
     margin: 0;
     max-width: 22ch;
-    font-size: clamp(34px, 4.6vw, 52px);
-    font-weight: 650;
-    line-height: 1.08;
-    letter-spacing: -0.025em;
+    font-size: clamp(38px, 5.4vw, 64px);
+    line-height: 1.02;
+    letter-spacing: -0.035em;
   }
 
   .gh-lede {
@@ -348,7 +363,7 @@ const install = "curl -fsSL https://griphook.ashray.xyz/install.sh | bash";
 
   .gh-copy {
     flex: none;
-    font: 500 12px var(--sans);
+    font: 500 12px var(--mono);
     color: var(--ink);
     background: transparent;
     border: 1px solid var(--rule);
@@ -383,8 +398,8 @@ const install = "curl -fsSL https://griphook.ashray.xyz/install.sh | bash";
 
   .gh-points h2 {
     margin: 0 0 6px;
-    font-size: 16px;
-    font-weight: 600;
+    font-size: 22px;
+    letter-spacing: -0.02em;
   }
 
   .gh-points p {

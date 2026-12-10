@@ -6,6 +6,9 @@
       "name": "griphook-docs",
       "devDependencies": {
         "@astrojs/check": "^0.9.4",
+        "@fontsource-variable/host-grotesk": "^5.3.1",
+        "@fontsource/fragment-mono": "^5.3.1",
+        "@fontsource/hedvig-letters-serif": "^5.3.2",
         "@types/node": "^24.0.13",
         "astro": "^7.0.3",
         "typescript": "^5.9.2",
@@ -119,6 +122,12 @@
     "@emnapi/runtime": ["@emnapi/runtime@2.0.0-beta.3", "", { "dependencies": { "tslib": "^2.4.0" } }, "sha512-ayb/PyyLzpwRyFVxeC0uoEHu59QlB1iWGcGsOpXQcaB/Dc+uGfBmNmpCHp3HmTT0t8lSsMmg3j7+tdJW/TlHjQ=="],
 
     "@emnapi/wasi-threads": ["@emnapi/wasi-threads@2.2.0", "", { "dependencies": { "tslib": "^2.4.0" } }, "sha512-JP7OYH38Q7+pyTAe14raZHLQIK7BDKbdwji+Xi3pcd/6QkJYQH3SX4wu6EplGrGJWRepoNzedfm0G3B9Z4e9Rw=="],
+
+    "@fontsource-variable/host-grotesk": ["@fontsource-variable/host-grotesk@5.3.1", "", {}, "sha512-tIMo3xWZ8VIZTXdnD7RGBTb4AuiyGOeoyaMLAbPu1bH1hM4mH9HZTHRv3rvg6HsJ3TTHTpKqdKafV+tmN74GAg=="],
+
+    "@fontsource/fragment-mono": ["@fontsource/fragment-mono@5.3.1", "", {}, "sha512-qTMz0MoKqmYmqAEetMdeLjVjqG82Kn8h6kEIXdhU7YWzdWuPjSatB0/JjPztmCyovPFU6+un4JRa379HV1dzdQ=="],
+
+    "@fontsource/hedvig-letters-serif": ["@fontsource/hedvig-letters-serif@5.3.2", "", {}, "sha512-5R/0wjIEMK5KfjFQDf7iJfiZi/KZyakTCdkanJPPMd0cltaVPiROGvkMLFFf+c+LV0/2lo/0ceRWKvDZq/xZBg=="],
 
     "@iconify/types": ["@iconify/types@2.0.0", "", {}, "sha512-+wluvCrRhXrhyOmRDJ3q8mux9JkKy5SJ/v8ol2tu4FVjyYvtEzkc/3pK15ET6RKg4b4w4BmTk1+gsCUhf21Ykg=="],
 
