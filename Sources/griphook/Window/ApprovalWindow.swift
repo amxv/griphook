@@ -17,6 +17,15 @@ struct ApprovalModel {
     let blocker: GriphookError?
 
     var needsTouchID: Bool { change != nil || Releaser.needsTouchID(mappings) }
+
+    /// Whether the agent gets files, so the auto-delete note applies.
+    var deliversFiles: Bool {
+        switch change {
+        case nil, .create: return true
+        case .update(let update): return update.password != nil || update.giveOld
+        case .delete: return false
+        }
+    }
 }
 
 /// The request window. It shows the agent's reason and exactly what will be released
@@ -152,9 +161,21 @@ final class ApprovalWindow: NSObject, NSWindowDelegate {
                 details.append("The current password stays in the item's password history.")
             }
             if update.giveOld { details.append("The agent also gets the current password.") }
+        case .delete(let item):
+            action = "Delete an item from your vault"
+            symbol = "trash.circle.fill"
+            title = item.name
+            if let username = item.username, !username.isEmpty { title += " · \(username)" }
+            let kinds = ["", "Login", "Secure note", "Card", "Identity", "SSH key"]
+            details.append("Type: \(kinds.indices.contains(item.type) && item.type > 0 ? kinds[item.type] : "Other")")
+            if !item.hosts.isEmpty { details.append("Websites: \(item.hosts.joined(separator: ", "))") }
+            if let folder = item.folder, !folder.isEmpty { details.append("Folder: \(folder)") }
+            details.append("It moves to Bitwarden's trash, where you can restore it for 30 days.")
         }
-        let actionLabel = Style.label(action, size: 12, weight: .semibold, color: .controlAccentColor)
-        stack.addArrangedSubview(Style.iconBesideText(Style.symbol(symbol, size: 12, color: .controlAccentColor), actionLabel, spacing: 6, iconSize: 14))
+        let tint: NSColor
+        if case .delete = change { tint = .systemRed } else { tint = .controlAccentColor }
+        let actionLabel = Style.label(action, size: 12, weight: .semibold, color: tint)
+        stack.addArrangedSubview(Style.iconBesideText(Style.symbol(symbol, size: 12, color: tint), actionLabel, spacing: 6, iconSize: 14))
         let body = Style.vstack(spacing: 3)
         body.addArrangedSubview(Style.label(title, size: 13, weight: .medium))
         for detail in details {
@@ -190,7 +211,9 @@ final class ApprovalWindow: NSObject, NSWindowDelegate {
         let row = Style.hstack(spacing: 8)
         let timer = Style.symbol("timer", size: 10, color: .tertiaryLabelColor)
         let note = Style.label("Files auto-delete in \(model.autoDeleteLabel)", size: 10.5, color: .tertiaryLabelColor)
-        row.addArrangedSubview(Style.iconBesideText(timer, note, spacing: 5, iconSize: 12))
+        if model.deliversFiles {
+            row.addArrangedSubview(Style.iconBesideText(timer, note, spacing: 5, iconSize: 12))
+        }
         row.addArrangedSubview(Style.spacer())
         cancelButton = Style.button("Cancel", target: self, action: #selector(cancel(_:)))
         cancelButton.keyEquivalent = "\u{1b}"
@@ -236,7 +259,7 @@ final class ApprovalWindow: NSObject, NSWindowDelegate {
         case .touchID: setStatus("Waiting for Touch ID…", symbol: "touchid", color: .secondaryLabelColor)
         case .waitingForOtherRequest: setStatus("Waiting for another Griphook request to finish…", symbol: "hourglass", color: .secondaryLabelColor)
         case .fetching: setStatus("Fetching from Bitwarden…", symbol: "arrow.down.circle", color: .secondaryLabelColor)
-        case .saving: setStatus("Saving to Bitwarden…", symbol: "arrow.up.circle", color: .secondaryLabelColor)
+        case .saving: setStatus(isDelete ? "Moving to Bitwarden's trash…" : "Saving to Bitwarden…", symbol: "arrow.up.circle", color: .secondaryLabelColor)
         }
     }
 
@@ -257,6 +280,11 @@ final class ApprovalWindow: NSObject, NSWindowDelegate {
         case .failure(let error):
             showTerminal(.io(error.localizedDescription))
         }
+    }
+
+    private var isDelete: Bool {
+        if case .delete = model.change { return true }
+        return false
     }
 
     private func showTerminal(_ error: GriphookError) {

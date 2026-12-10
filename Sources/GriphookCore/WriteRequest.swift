@@ -16,7 +16,7 @@ public struct WriteRequest: Equatable, Sendable {
 }
 
 public enum WriteCommand: String, Sendable {
-    case create, update
+    case create, update, delete
 }
 
 /// Longest password accepted from a file.
@@ -63,13 +63,14 @@ public func parseWriteArguments(_ command: WriteCommand, _ args: [String],
         }
         switch (command, flag) {
         case (_, "-m"), (_, "--message"): message = try value(flag, inline)
-        case (_, "--generate"): generate = true
-        case (_, "--password-file"): passwordFile = try value(flag, inline)
-        case (.update, "-i"), (.update, "--item"): request.item = try value(flag, inline).trimmingCharacters(in: .whitespaces)
+        case (.create, "--generate"), (.update, "--generate"): generate = true
+        case (.create, "--password-file"), (.update, "--password-file"): passwordFile = try value(flag, inline)
+        case (.update, "-i"), (.update, "--item"), (.delete, "-i"), (.delete, "--item"):
+            request.item = try value(flag, inline).trimmingCharacters(in: .whitespaces)
         case (.update, "--with-old"): request.giveOld = true
         case (.create, "--name"): request.name = try value(flag, inline).trimmingCharacters(in: .whitespacesAndNewlines)
-        case (_, "--username"): request.username = try value(flag, inline).trimmingCharacters(in: .whitespacesAndNewlines)
-        case (_, "--url"): request.uris.append(try normalizedURI(try value(flag, inline)))
+        case (.create, "--username"), (.update, "--username"): request.username = try value(flag, inline).trimmingCharacters(in: .whitespacesAndNewlines)
+        case (.create, "--url"), (.update, "--url"): request.uris.append(try normalizedURI(try value(flag, inline)))
         case (.update, "--remove-url"):
             let text = try value(flag, inline)
             guard let host = hostOf(text) else { throw GriphookError.usage("--remove-url \(text) is not a website address.") }
@@ -91,6 +92,14 @@ public func parseWriteArguments(_ command: WriteCommand, _ args: [String],
             throw GriphookError.usage("griphook create needs --name NAME for the new login.")
         }
         if request.username?.isEmpty == true { request.username = nil }
+    case .delete:
+        guard let item = request.item, !item.isEmpty else {
+            throw GriphookError.usage("griphook delete needs --item ITEM: an item ID or exact name from `griphook search`.")
+        }
+        guard generatorArgs.isEmpty else {
+            throw GriphookError.usage("griphook delete takes no password options. \(help)")
+        }
+        return request
     case .update:
         guard let item = request.item, !item.isEmpty else {
             throw GriphookError.usage("griphook update needs --item ITEM: an item ID or exact name from `griphook search`.")
@@ -167,6 +176,8 @@ extension VaultIndex {
                 throw GriphookError.usage("The vault already has \(itemLabel(existing)) (\(existing.id)). To change its password, run `griphook update --item \(existing.id)`.")
             }
             return .create(NewLogin(name: name, username: username, uris: request.uris, password: password))
+        case .delete:
+            return .delete(try resolve(request.item ?? ""))
         case .update:
             let item = try resolve(request.item ?? "")
             guard item.type == 1 else { throw GriphookError.usage("\(item.name) is not a login item, so it has no password, username or websites to change.") }

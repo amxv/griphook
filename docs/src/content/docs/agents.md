@@ -1,7 +1,7 @@
 ---
 title: For agents
 description: The commands agents use, their output, exit codes and field names.
-summary: search, ask, create, update, and the rules for handling the files.
+summary: search, ask, create, update, delete, and the rules for handling the files.
 order: 2
 category: Agents
 ---
@@ -105,6 +105,13 @@ The window names the action, the item and where the password comes from, for exa
 ```bash
 griphook update -m "The account moved to the new SSO domain." --item 8b539280-3c42-4f2a-bb2c-b51a000dbb29 \
   --username mira@northwind.example --remove-url old.northwind.example --url https://sso.northwind.example
+```
+
+`delete` moves an item of any type to Bitwarden's trash, after the same window and Touch ID. The human can restore it from the trash for 30 days; Griphook never deletes permanently. stdout is empty.
+
+```bash
+griphook delete -m "Removing the duplicate Northwind login; the other one has the current password." \
+  --item 8b539280-3c42-4f2a-bb2c-b51a000dbb29
 ```
 
 To change a website password, update the vault first, then fill the website's form right away from `old_password` and `password`. If the website step fails, Bitwarden still has the old password in the item's password history. `create` refuses a login whose name and username already exist; use `update` for it.

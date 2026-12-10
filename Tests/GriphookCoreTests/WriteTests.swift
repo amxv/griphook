@@ -60,6 +60,11 @@ final class WriteRequestTests: XCTestCase {
             (.create, ["-m", "why", "--name", "X", "--with-old", "--generate"]),
             (.update, ["-m", "why", "--item", "gh", "--name", "X", "--generate"]),
             (.create, ["-m", "why", "--name", "X", "--remove-url", "a.com", "--generate"]),
+            (.delete, ["-m", "why"]),                                       // no item
+            (.delete, ["-m", "why", "--item", "gh", "--generate"]),
+            (.delete, ["-m", "why", "--item", "gh", "-ulns"]),
+            (.delete, ["-m", "why", "--item", "gh", "--username", "x"]),
+            (.delete, ["--item", "gh"]),                                    // no reason
             (.create, ["-m", "why", "--name", "X", "--url", "not a url", "--generate"]),
         ]
         for (command, args) in cases {
@@ -169,6 +174,24 @@ final class VaultWriteTests: XCTestCase {
         let saved = try JSONSerialization.jsonObject(with: Data(contentsOf: fake.dir.appendingPathComponent("item-new-1.json"))) as! [String: Any]
         XCTAssertEqual(saved["name"] as? String, "Northwind")
         XCTAssertEqual(((saved["login"] as! [String: Any])["uris"] as? [[String: Any]])?.first?["uri"] as? String, "https://northwind.example")
+    }
+
+    func testDeleteMovesToTrashOnlyAndRefreshesIndex() throws {
+        let fake = try FakeBitwarden()
+        let index = try fake.buildIndex()
+        let change = try index.change(for: .delete, try parseWriteArguments(.delete, ["-m", "duplicate", "--item", "oa"]))
+        XCTAssertEqual(change.touchIDReason, "move OpenAI (dev@example.com) to your vault's trash")
+        let result = try fake.releaser().apply(change)
+        XCTAssertTrue(result.values.isEmpty)
+        XCTAssertEqual(result.itemID, "oa")
+        XCTAssertEqual(fake.calls, ["unlock", "sync", "get", "delete", "list", "list", "lock"])
+        XCTAssertTrue(fake.argLines.contains("delete item oa --nointeraction"))
+        XCTAssertFalse(fake.argLines.contains("--permanent"), "never a permanent delete")
+        XCTAssertNil(VaultIndex.load(fake.paths)?.item(id: "oa"))
+
+        let entry = ReleaseLogEntry(time: Date(timeIntervalSince1970: 0), reason: "duplicate", requester: "claude", change: change, itemID: "oa")
+        XCTAssertEqual(entry.action, "delete")
+        XCTAssertTrue(ReleaseLog.format(entry, timeZone: TimeZone(identifier: "UTC")!).contains("moved to trash OpenAI (dev@example.com)"))
     }
 
     func testCancelledTouchIDWritesNothing() throws {

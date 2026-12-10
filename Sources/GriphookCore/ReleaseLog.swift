@@ -16,7 +16,7 @@ public struct ReleaseLogEntry: Codable, Equatable, Sendable {
     public let requester: String
     public let touchID: Bool
     public let items: [Item]
-    /// nil for a read; "create" or "update" for a vault change.
+    /// nil for a read; "create", "update" or "delete" for a vault change.
     public let action: String?
 
     public init(time: Date, reason: String, requester: String, mappings: [Mapping]) {
@@ -49,6 +49,9 @@ public struct ReleaseLogEntry: Codable, Equatable, Sendable {
             if update.password != nil { names.append(VaultChange.newPasswordName) }
             if update.giveOld { names.append(VaultChange.oldPasswordName) }
             items = [Item(id: itemID, name: update.item.name, username: update.item.username, fields: update.fieldTokens, names: names)]
+        case .delete(let item):
+            action = "delete"
+            items = [Item(id: itemID, name: item.name, username: item.username, fields: [], names: [])]
         }
     }
 }
@@ -95,6 +98,7 @@ public enum ReleaseLog {
         switch entry.action {
         case "create": items = "saved new login " + items
         case "update": items = "changed " + items
+        case "delete": items = "moved to trash " + items
         default: break
         }
         return "\(formatter.string(from: entry.time))  \(items)  by \(entry.requester): \(shortReason(entry.reason))"

@@ -12,6 +12,7 @@ enum Help {
       griphook create -m REASON --name NAME [--username USER] [--url URL]... PASSWORD
       griphook update -m REASON --item ITEM [PASSWORD] [--with-old] [--username USER]
                       [--url URL]... [--remove-url HOST]...
+      griphook delete -m REASON --item ITEM
       griphook timeout [DURATION]
 
       PASSWORD is --generate [GENERATOR OPTIONS] or --password-file FILE.
@@ -28,6 +29,8 @@ enum Help {
                 Both show the change in a window and wait for Touch ID. When a
                 password was set, they print the path of a private directory
                 holding it.
+      delete    Ask the human to move an item to Bitwarden's trash, where they can
+                restore it for 30 days.
       timeout   Show or set how long delivered files live (default: 60s).
 
     Generator options (as in `bw generate`; default -uln --length 14):
@@ -49,7 +52,7 @@ enum Help {
       EOF
 
     Never print, log or paste credential values. Read them from the files.
-    Run `griphook create --help` and `griphook update --help` before writing.
+    Run `griphook create|update|delete --help` before changing the vault.
 
     For the human (agents: do not run these):
       griphook setup [--server URL] [--allow-password]
@@ -59,7 +62,7 @@ enum Help {
       griphook reset
 
     Options:
-      -h, --help      Show help (also: griphook ask|create|update --help)
+      -h, --help      Show help (also: griphook ask|create|update|delete --help)
       -v, --version   Show version
     """
 
@@ -193,6 +196,31 @@ enum Help {
       griphook update -m "The account moved to the new SSO domain." --item 2f6c1b0e-... \\
         --username mira@northwind.example --remove-url old.northwind.example \\
         --url https://sso.northwind.example
+    """
+
+    static let delete = """
+    Usage:
+      griphook delete -m REASON --item ITEM
+
+    Asks the human to delete a vault item of any type. A Griphook window shows
+    your reason and the item, and the human approves with Touch ID. The item moves
+    to Bitwarden's trash, where the human can restore it for 30 days; Griphook
+    never deletes permanently.
+
+    Arguments:
+      -m, --message REASON   Required. Why it should go, shown verbatim.
+      -i, --item ITEM        Required. An item ID from `griphook search`, or an exact
+                             item name when only one item has it.
+
+    Output:
+      stdout  Nothing.
+      stderr  What was moved to the trash.
+
+    Exit codes: 0 deleted, 1 error, 2 usage error or cancelled.
+
+    Example:
+      griphook delete -m "Removing the duplicate Northwind login; the other one has the current password." \\
+        --item 2f6c1b0e-...
     """
 
     static let search = """

@@ -77,6 +77,8 @@ public struct LoginUpdate: Equatable, Sendable {
 public enum VaultChange: Equatable, Sendable {
     case create(NewLogin)
     case update(LoginUpdate)
+    /// Moves an item of any type to Bitwarden's trash.
+    case delete(IndexItem)
 
     /// The file names delivered after the change.
     public static let newPasswordName = "password"
@@ -90,6 +92,8 @@ public enum VaultChange: Equatable, Sendable {
         case .update(let update):
             let base = "change the \(joinedList(update.changedParts)) of \(itemLabel(update.item))"
             return update.giveOld ? base + " and give an agent the old password" : base + " in your vault"
+        case .delete(let item):
+            return "move \(itemLabel(item)) to your vault's trash"
         }
     }
 }
@@ -112,6 +116,8 @@ extension Releaser {
                 return try create(login, session: session, now: now(), stage: stage)
             case .update(let update):
                 return try self.update(update, session: session, now: now(), stage: stage)
+            case .delete(let item):
+                return try trash(item, session: session, now: now(), stage: stage)
             }
         }
     }
@@ -203,5 +209,16 @@ extension Releaser {
         if let password { values.append((VaultChange.newPasswordName, password)) }
         if change.giveOld { values.append((VaultChange.oldPasswordName, old)) }
         return ChangeResult(values: values, itemID: change.item.id)
+    }
+
+    private func trash(_ item: IndexItem, session: String, now: Date, stage: (ReleaseStage) -> Void) throws -> ChangeResult {
+        guard try bitwarden.getItem(id: item.id, session: session) != nil else {
+            refreshIndexIfNeeded(session: session, now: now, force: true)
+            throw GriphookError.itemMissing("\(item.name) is no longer in the vault.")
+        }
+        stage(.saving)
+        try bitwarden.trashItem(id: item.id, session: session)
+        refreshIndexIfNeeded(session: session, now: now, force: true)
+        return ChangeResult(values: [], itemID: item.id)
     }
 }

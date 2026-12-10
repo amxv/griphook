@@ -22,7 +22,7 @@ creds=$(griphook ask -m "Logging in to the GitHub CLI to open the release PR." \
 gh auth login --with-token < "$creds/GH_TOKEN"
 ```
 
-Agents can also save a new login or change a login's password, username or autofill websites, with Bitwarden generating passwords (`bw generate` options):
+Agents can also save a new login, change a login's password, username or autofill websites, or move an item to the trash, with Bitwarden generating passwords (`bw generate` options):
 
 ```bash
 pw=$(griphook update -m "Rotating the GitHub password after the leak alert." \

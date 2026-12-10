@@ -2,13 +2,17 @@ import AppKit
 import Foundation
 import GriphookCore
 
-/// `griphook create` and `griphook update`: parse, check against the index,
+/// `griphook create`, `update` and `delete`: parse, check against the index,
 /// show the change, apply it after Touch ID, and deliver the new password.
 @MainActor
 enum Change {
     static func run(_ command: WriteCommand, _ args: [String]) -> Never {
         if args.contains("-h") || args.contains("--help") {
-            print(command == .create ? Help.create : Help.update)
+            switch command {
+            case .create: print(Help.create)
+            case .update: print(Help.update)
+            case .delete: print(Help.delete)
+            }
             exit(0)
         }
         let request: WriteRequest
@@ -89,6 +93,8 @@ enum Change {
             var line = "Updated \(itemLabel(update.item)) in the vault: \(joinedWords(parts))."
             if update.password != nil { line += " The old password is in the item's password history." }
             return line
+        case .delete(let item):
+            return "Moved \(itemLabel(item)) to the vault's trash. The human can restore it from Bitwarden's trash for 30 days."
         }
     }
 }

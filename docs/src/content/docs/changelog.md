@@ -10,6 +10,7 @@ category: Start
 ## 0.3.1 (2026-12-10)
 
 - `griphook update` also changes a login's username (`--username`) and autofill websites (`--url` to add, `--remove-url` to remove), alone or with a new password, in one Touch ID. The window shows each change as before and after.
+- `griphook delete` moves a vault item to Bitwarden's trash after one Touch ID. It is never permanent: restore it from the trash for 30 days.
 
 ## 0.3.0 (2026-12-10)
 

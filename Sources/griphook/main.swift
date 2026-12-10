@@ -15,6 +15,8 @@ MainActor.assumeIsolated {
         Change.run(.create, rest)
     case "update":
         Change.run(.update, rest)
+    case "delete":
+        Change.run(.delete, rest)
     case "search":
         HumanCommands.search(rest)
     case "timeout":

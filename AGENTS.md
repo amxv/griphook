@@ -6,12 +6,12 @@ Griphook lets agents ask a human for credentials from the human's Bitwarden vaul
 
 - `griphook search [QUERY]` prints JSON metadata from the local index: id, name, type, username, hosts, folder, fields. Never secret values. No prompt.
 - `griphook ask -m REASON --item ITEM NAME[=FIELD]...` opens a window and asks for Touch ID at once. On success stdout holds only the path of a private directory (`0700`) with one file per name (`0600`), exact value, no trailing newline. stderr never shows values.
-- `griphook create -m REASON --name NAME [--username U] [--url URL]... PASSWORD` saves a new login; `griphook update -m REASON --item ITEM [PASSWORD] [--with-old] [--username U] [--url URL]... [--remove-url HOST]...` changes a login's password, username or autofill websites. PASSWORD is `--generate` plus `bw generate` options, or `--password-file FILE`. The window shows each change, one Touch ID applies it, and when a password was set stdout is a private directory holding `password` (and `old_password` with `--with-old`); otherwise stdout is empty. Bitwarden keeps the replaced password in the item's password history.
+- `griphook create -m REASON --name NAME [--username U] [--url URL]... PASSWORD` saves a new login; `griphook update -m REASON --item ITEM [PASSWORD] [--with-old] [--username U] [--url URL]... [--remove-url HOST]...` changes a login's password, username or autofill websites. PASSWORD is `--generate` plus `bw generate` options, or `--password-file FILE`. The window shows each change, one Touch ID applies it, and when a password was set stdout is a private directory holding `password` (and `old_password` with `--with-old`); otherwise stdout is empty. `griphook delete -m REASON --item ITEM` moves any item to Bitwarden's trash (never permanently), stdout empty. Bitwarden keeps the replaced password in the item's password history.
 - Exit codes: 0 delivered, 1 error, 2 usage error or cancelled.
 - Usernames and website hosts need no Touch ID. Everything else needs exactly one Touch ID per request.
 - Delivered directories auto-delete after the timeout (default 60s). `griphook timeout` is the only agent-visible setting.
 - Human-only commands: `setup`, `status`, `sync`, `reset`.
-- Griphook writes to the vault only through an approved `create` or `update`, and changes nothing but the fields it shows. It never logs values, and never passes `BW_SESSION`, the master password or item JSON in arguments (item JSON goes to `bw` on stdin). `griphook log` (human) lists releases and changes without values.
+- Griphook writes to the vault only through an approved `create`, `update` or `delete` (trash only, never permanent), and changes nothing but the fields it shows. It never logs values, and never passes `BW_SESSION`, the master password or item JSON in arguments (item JSON goes to `bw` on stdin). `griphook log` (human) lists releases and changes without values.
 
 ## Layout
 

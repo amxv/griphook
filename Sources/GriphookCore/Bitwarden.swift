@@ -172,6 +172,12 @@ extension Bitwarden {
         try write(["edit", "item", id], item, session: session, what: "bw edit item")
     }
 
+    /// Moves an item to Bitwarden's trash. Never permanent: the human can restore it for 30 days.
+    public func trashItem(id: String, session: String) throws {
+        let result = try run(["delete", "item", id], session: session)
+        guard result.status == 0 else { throw failure(result, "bw delete item") }
+    }
+
     private func write(_ args: [String], _ item: [String: Any], session: String, what: String) throws -> [String: Any] {
         var json = try JSONSerialization.data(withJSONObject: item)
         defer { json.resetBytes(in: 0..<json.count) }
