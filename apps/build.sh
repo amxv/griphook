@@ -12,8 +12,13 @@ version="${GRIPHOOK_VERSION:-0.0.0}"
 [[ "${version}" =~ ^[0-9]+(\.[0-9]+)*$ ]] || version="0.0.0"
 
 cd "${repo}"
-swift build -c release --arch arm64
-product="$(swift build -c release --arch arm64 --show-bin-path)/griphook"
+# Swift 6.4's package build records the oldest supported macOS as the SDK, which gives the app an old
+# look (swift-package-manager issue 10696). Naming the SDK for the linker records the real one.
+flags=(-c release --arch arm64 -Xswiftc -Xclang-linker -Xswiftc -isysroot -Xswiftc -Xclang-linker -Xswiftc "$(xcrun --sdk macosx --show-sdk-path)")
+swift build "${flags[@]}"
+product="$(swift build "${flags[@]}" --show-bin-path)/griphook"
+sdk="$(vtool -show-build "${product}" | awk '$1 == "sdk" { print $2 }')"
+[[ "${sdk}" == "$(xcrun --sdk macosx --show-sdk-version)" ]] || { echo "griphook records macOS SDK ${sdk}, not the one it was built with" >&2; exit 1; }
 
 rm -rf "${output}"
 mkdir -p "${output}/Contents/MacOS" "${output}/Contents/Resources"

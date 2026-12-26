@@ -7,6 +7,13 @@ category: Start
 
 # Changelog
 
+## 0.3.3 (2026-12-26)
+
+- Nothing looks or works differently, and there is no need to run `griphook setup` again. Griphook is now built with a newer compiler (Swift 6.4.4), with stricter checks on work that runs at the same time.
+- Those checks found a small bug: pressing Ctrl-C at the very moment a request finished could clean up twice. It now cleans up exactly once.
+
+Install or update: `curl -fsSL https://griphook.ashray.xyz/install.sh | bash`
+
 ## 0.3.2 (2026-12-26)
 
 - Griphook.app now lives in `~/Applications`. The `griphook` command stays in `~/.local/bin` as a link to it. Running the install script moves an existing install and removes the old copy.
