@@ -1,0 +1,22 @@
+name: release
+
+# Tests, builds, signs and publishes the release of a pushed tag. If no Mac runner starts, cancel
+# nothing by hand: run `make release-mac VERSION=x.y.z` on a Mac, which publishes the same build and
+# stops this run.
+on:
+  push:
+    tags: ["v[0-9]+.[0-9]+.[0-9]+"]
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Test, build, sign and publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SIGNING_KEY_PEM: ${{ secrets.GRIPHOOK_SIGNING_KEY_PEM }}
+        run: scripts/release-mac.sh "$GITHUB_REF_NAME"

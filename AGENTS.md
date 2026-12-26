@@ -21,7 +21,7 @@ Griphook lets agents ask a human for credentials from the human's Bitwarden vaul
 - `apps/`: `build.sh` (SwiftPM product wrapped into `Griphook.app`), `Info.plist`, icon.
 - `apps/signing/`: the public release certificate and its SHA-1. The private key is the `GRIPHOOK_SIGNING_KEY_PEM` Actions secret (the maintainer keeps a backup in their login Keychain, "griphook release signing key"). With `GRIPHOOK_SIGNING_KEY` set, `build.sh` signs with `rcodesign` and hardened runtime; otherwise it signs ad-hoc, and ad-hoc builds cannot use the Keychain.
 - `apps/keychain-helper/`: `griphook-keychain`, the only program that touches the Keychain item. macOS pins the item to the creator's exact cdhash when there is no Team ID, so this helper is committed as a signed binary and shipped unchanged; `build.sh` fails if its cdhash differs from `griphook-keychain.cdhash`. Never rebuild it casually: a new hash forces every user to run `griphook setup` again.
-- `scripts/install.sh`: curl installer, served unchanged at https://griphook.ashray.xyz/install.sh.
+- `scripts/install.sh`: curl installer, served unchanged at https://griphook.ashray.xyz/install.sh. It also moves installs from before 0.3.2 out of `~/.local/bin`.
 - `docs/`: ZueDocs site. `.github/workflows/docs.yml` deploys it to Vercel with a project-scoped token (`VERCEL_TOKEN` secret, `VERCEL_ORG_ID` and `VERCEL_PROJECT_ID` variables). Git-triggered Vercel deploys are off.
 
 ## Development
@@ -29,5 +29,5 @@ Griphook lets agents ask a human for credentials from the human's Bitwarden vaul
 - Test against the dev Bitwarden account, never a real vault. Point `GRIPHOOK_HOME` and `GRIPHOOK_TEMP_ROOT` at a scratch directory.
 - Run `make check` before pushing. Keep every file under 1,000 lines.
 - The Touch ID sheet reads "Griphook is trying to <reason>." Keep `touchIDReason` a short verb phrase.
-- Releases: push a `v*` tag (`make release-tag VERSION=x.y.z`). The workflow tests, builds the Apple silicon app, smoke-tests the installer and publishes `griphook-darwin-arm64.tar.gz` with its `.sha256`.
-- Distribution: self-signed (not notarized), installed with curl and tar; `install.sh` pins the release certificate. Never disable Gatekeeper or strip quarantine attributes.
+- Releases: add a section to `docs/src/content/docs/changelog.md` (it becomes the release notes), then push a `v*` tag (`make release-tag VERSION=x.y.z`). `.github/workflows/release-macos.yml` runs `scripts/release-mac.sh`, which tests, builds and signs the tagged Apple silicon app, tries the installer in a throwaway home and publishes `griphook-darwin-arm64.tar.gz` with its `.sha256`. If no Mac runner has started after about 10 minutes, run `make release-mac VERSION=x.y.z` on the maintainer's Mac: same script, same key, and it stops the waiting run.
+- Distribution: self-signed (not notarized), installed with curl and tar into `~/Applications`, with `~/.local/bin/griphook` linking into the app; `install.sh` pins the release certificate. Never disable Gatekeeper or strip quarantine attributes.

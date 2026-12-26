@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Builds Griphook.app: the SwiftPM product wrapped in an ad-hoc signed bundle.
+# Builds Griphook.app: the SwiftPM product in a signed bundle. Without GRIPHOOK_SIGNING_KEY (a PEM file)
+# the signature is ad-hoc and the build is for local development only.
 # Apple silicon only.
 # Usage: apps/build.sh [OUTPUT.app]
 set -euo pipefail
@@ -21,6 +22,8 @@ cp "${apps}/Resources/AppIcon.icns" "${output}/Contents/Resources/AppIcon.icns"
 /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString ${version}" "${output}/Contents/Info.plist"
 /usr/libexec/PlistBuddy -c "Set :CFBundleVersion ${version}" "${output}/Contents/Info.plist"
 cp "${product}" "${output}/Contents/MacOS/griphook"
+# Debug records name the folders of the computer that built it.
+strip -S -x "${output}/Contents/MacOS/griphook"
 # The Keychain helper ships byte-for-byte as committed (see apps/keychain-helper).
 mkdir -p "${output}/Contents/Helpers"
 cp "${apps}/keychain-helper/griphook-keychain" "${output}/Contents/Helpers/griphook-keychain"
@@ -28,7 +31,20 @@ cp "${apps}/keychain-helper/griphook-keychain" "${output}/Contents/Helpers/griph
 # Release builds are signed with Griphook's own certificate (apps/signing), so the
 # Keychain trusts every update. Without the key, development builds are ad-hoc signed.
 if [[ -n "${GRIPHOOK_SIGNING_KEY:-}" ]]; then
-  rcodesign="${RCODESIGN:-rcodesign}"
+  # rcodesign signs with a key file, so no keychain or Apple account is involved.
+  tool=0.29.0
+  tool_sha256=d98372d5524226ccf9dc0eda03d4e4f5826182dabb2fc3f2bd303ed9113a748d
+  tools="$HOME/Library/Caches/apple-codesign-$tool"
+  rcodesign="$tools/apple-codesign-$tool-macos-universal/rcodesign"
+  if [[ ! -x "$rcodesign" ]]; then
+    download="$(mktemp -d)"
+    trap 'rm -rf "$download"' EXIT
+    curl --proto '=https' --tlsv1.2 -fsSL --retry 3 -o "$download/tool.tar.gz" \
+      "https://github.com/indygreg/apple-platform-rs/releases/download/apple-codesign%2F$tool/apple-codesign-$tool-macos-universal.tar.gz"
+    echo "$tool_sha256  $download/tool.tar.gz" | shasum -a 256 -c - >/dev/null
+    mkdir -p "$tools"
+    tar -xzf "$download/tool.tar.gz" -C "$tools"
+  fi
   "${rcodesign}" sign \
     --pem-file "${GRIPHOOK_SIGNING_KEY}" \
     --pem-file "${apps}/signing/griphook-release.pem" \

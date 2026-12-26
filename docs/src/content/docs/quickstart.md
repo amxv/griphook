@@ -16,14 +16,14 @@ Griphook runs on Apple silicon Macs with macOS 14 or newer and Touch ID, and nee
 curl -fsSL https://griphook.ashray.xyz/install.sh | bash
 ```
 
-The script downloads the release from GitHub, checks its SHA-256 checksum, and installs:
+The script downloads the release from GitHub, checks its SHA-256 checksum and Griphook's signing certificate, and installs:
 
 ```text
-~/.local/bin/Griphook.app
-~/.local/bin/griphook -> Griphook.app/Contents/MacOS/griphook
+~/Applications/Griphook.app
+~/.local/bin/griphook -> ~/Applications/Griphook.app/Contents/MacOS/griphook
 ```
 
-Make sure `~/.local/bin` is on your `PATH`.
+Make sure `~/.local/bin` is on your `PATH`. Run the same command again to update. An install from before 0.3.2, which kept the app in `~/.local/bin`, is moved to `~/Applications` with its setup intact.
 
 ## Set up
 

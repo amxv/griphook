@@ -37,7 +37,7 @@ A small window shows the agent's reason and exactly what it will read or change,
 ```bash
 make test            # swift test
 make build           # dist/Griphook.app (ad-hoc signed; set GRIPHOOK_SIGNING_KEY for a release-signed build that can use the Keychain)
-make install-local   # symlink the build into ~/.local/bin
+make install-local   # link ~/.local/bin/griphook to the build
 make check           # tests, app build, docs check, git diff --check
 ```
 

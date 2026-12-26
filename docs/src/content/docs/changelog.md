@@ -7,6 +7,14 @@ category: Start
 
 # Changelog
 
+## 0.3.2 (2026-12-26)
+
+- Griphook.app now lives in `~/Applications`. The `griphook` command stays in `~/.local/bin` as a link to it. Running the install script moves an existing install and removes the old copy.
+- Your setup, the sealed master password and its Keychain access stay as they are; there is no need to run `griphook setup` again. macOS may ask for a permission one more time after the move.
+- The install script stops when a Griphook request is open, and puts the previous version back if an update fails.
+
+Install or update: `curl -fsSL https://griphook.ashray.xyz/install.sh | bash`
+
 ## 0.3.1 (2026-12-10)
 
 - `griphook update` also changes a login's username (`--username`) and autofill websites (`--url` to add, `--remove-url` to remove), alone or with a new password, in one Touch ID. The window shows each change as before and after.
