@@ -1,14 +1,19 @@
 import Foundation
+import os
 
 /// Serializes vault access between concurrent Griphook processes with `flock`,
 /// and makes sure `bw lock` runs after a crash, a failure or a signal.
-public final class VaultLock: @unchecked Sendable {
+public final class VaultLock: Sendable {
+    private struct State {
+        var fd: Int32 = -1
+        var unlocked = false
+        var signalSources: [any DispatchSourceSignal] = []
+    }
+
     let paths: Paths
     let bitwarden: Bitwarden
-    private var fd: Int32 = -1
-    private let state = NSLock()
-    private var unlocked = false
-    private var signalSources: [DispatchSourceSignal] = []
+    /// A signal handler can release the lock while the main thread does.
+    private let state = OSAllocatedUnfairLock(uncheckedState: State())
 
     public init(paths: Paths, bitwarden: Bitwarden) {
         self.paths = paths
@@ -29,7 +34,7 @@ public final class VaultLock: @unchecked Sendable {
                 }
             }
         }
-        fd = descriptor
+        state.withLock { $0.fd = descriptor }
         // A marker left by a crashed run means bw may still be unlocked.
         if FileManager.default.fileExists(atPath: paths.unlockedMarker.path) {
             try? bitwarden.lock()
@@ -40,32 +45,35 @@ public final class VaultLock: @unchecked Sendable {
     /// Records that the vault is about to be unlocked and installs SIGINT/SIGTERM cleanup.
     public func markUnlocking() throws {
         try writePrivateFile(Data("\(getpid())\n".utf8), to: paths.unlockedMarker)
-        state.lock()
-        unlocked = true
-        state.unlock()
+        state.withLock { $0.unlocked = true }
         installSignalHandlers()
     }
 
-    /// Runs `bw lock`, removes the marker and releases the flock. Safe to call twice.
+    /// Runs `bw lock`, removes the marker and releases the flock. Safe to call twice, also at
+    /// the same time: the first caller takes the state and cleans up.
     public func relock() {
-        state.lock()
-        let wasUnlocked = unlocked
-        unlocked = false
-        state.unlock()
-        if wasUnlocked {
+        let held = state.withLockUnchecked { state in
+            defer { state = State() }
+            return state
+        }
+        if held.unlocked {
             try? bitwarden.lock()
             try? FileManager.default.removeItem(at: paths.unlockedMarker)
         }
-        removeSignalHandlers()
-        if fd >= 0 {
-            flock(fd, LOCK_UN)
-            close(fd)
-            fd = -1
+        for source in held.signalSources { source.cancel() }
+        if !held.signalSources.isEmpty {
+            for sig in Self.signals { signal(sig, SIG_DFL) }
+        }
+        if held.fd >= 0 {
+            flock(held.fd, LOCK_UN)
+            close(held.fd)
         }
     }
 
+    private static let signals = [SIGINT, SIGTERM, SIGHUP]
+
     private func installSignalHandlers() {
-        for sig in [SIGINT, SIGTERM, SIGHUP] {
+        for sig in Self.signals {
             signal(sig, SIG_IGN)
             let source = DispatchSource.makeSignalSource(signal: sig, queue: .global())
             source.setEventHandler { [weak self] in
@@ -73,19 +81,8 @@ public final class VaultLock: @unchecked Sendable {
                 FileHandle.standardError.write(Data("Cancelled. No credentials were released.\n".utf8))
                 exit(ExitCode.usageOrCancelled.rawValue)
             }
+            state.withLockUnchecked { $0.signalSources.append(source) }
             source.resume()
-            signalSources.append(source)
-        }
-    }
-
-    private func removeSignalHandlers() {
-        state.lock()
-        let sources = signalSources
-        signalSources = []
-        state.unlock()
-        for source in sources { source.cancel() }
-        if !sources.isEmpty {
-            for sig in [SIGINT, SIGTERM, SIGHUP] { signal(sig, SIG_DFL) }
         }
     }
 }

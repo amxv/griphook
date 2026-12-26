@@ -1,4 +1,5 @@
 import Foundation
+import os
 
 public struct ProcessResult: Sendable {
     public let status: Int32
@@ -67,7 +68,8 @@ public func runProcess(_ executable: String, _ arguments: [String], environment:
     }
 
     let group = DispatchGroup()
-    let box = OutputBox()
+    let stderrData = OSAllocatedUnfairLock(initialState: Data())
+    let errorFD = errPipe[0]
     if let stdin {
         // Written on another thread so a child that writes output before
         // reading all of its input cannot deadlock against us.
@@ -81,10 +83,11 @@ public func runProcess(_ executable: String, _ arguments: [String], environment:
     }
     group.enter()
     DispatchQueue.global().async {
-        box.stderr = readAll(errPipe[0])
+        let data = readAll(errorFD)
+        stderrData.withLock { $0 = data }
         group.leave()
     }
-    box.stdout = readAll(outPipe[0])
+    let stdoutData = readAll(outPipe[0])
     group.wait()
     close(outPipe[0])
     close(errPipe[0])
@@ -92,12 +95,7 @@ public func runProcess(_ executable: String, _ arguments: [String], environment:
     var status: Int32 = 0
     while waitpid(pid, &status, 0) == -1 && errno == EINTR {}
     let exitCode: Int32 = (status & 0x7f) == 0 ? (status >> 8) & 0xff : 128 + (status & 0x7f)
-    return ProcessResult(status: exitCode, stdout: box.stdout, stderr: box.stderr)
-}
-
-private final class OutputBox: @unchecked Sendable {
-    var stdout = Data()
-    var stderr = Data()
+    return ProcessResult(status: exitCode, stdout: stdoutData, stderr: stderrData.withLock { $0 })
 }
 
 private func writeAll(_ data: Data, to fd: Int32) {

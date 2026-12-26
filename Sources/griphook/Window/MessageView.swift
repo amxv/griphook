@@ -20,6 +20,7 @@ private final class MessageTextView: NSTextView {
 /// Builds the agent reason view. Short messages render exactly like
 /// a wrapping label; long messages grow the window up to `maxHeight`, then
 /// scroll inside a subtle inset well. Text is selectable and URLs are links.
+@MainActor
 enum MessageView {
     static let font = NSFont.systemFont(ofSize: 13.5, weight: .medium)
     static let wellInset = NSSize(width: 8, height: 6)

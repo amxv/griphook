@@ -1,4 +1,5 @@
 import Foundation
+import os
 import XCTest
 @testable import GriphookCore
 
@@ -128,13 +129,14 @@ final class VaultWriteTests: XCTestCase {
     func testUpdateGeneratesSavesThroughStdinAndLocks() throws {
         let fake = try FakeBitwarden()
         let index = try fake.buildIndex()
-        var reasons: [String] = []
+        let password = fake.password
+        let reasons = OSAllocatedUnfairLock<[String]>(initialState: [])
         let change = VaultChange.update(LoginUpdate(item: index.item(id: "gh")!, password: .generate(try GeneratorOptions(arguments: ["-ulns"])), giveOld: true))
         let result = try fake.releaser(openMaster: { reason in
-            reasons.append(reason)
-            return Data(fake.password.utf8)
+            reasons.withLock { $0.append(reason) }
+            return Data(password.utf8)
         }).apply(change)
-        XCTAssertEqual(reasons.count, 1)
+        XCTAssertEqual(reasons.withLock { $0.count }, 1)
         XCTAssertEqual(result.itemID, "gh")
         XCTAssertEqual(result.values.map(\.name), ["password", "old_password"])
         XCTAssertTrue(result.values[0].value.hasPrefix("Gen-PASS-"))

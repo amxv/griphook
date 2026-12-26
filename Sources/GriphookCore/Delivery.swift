@@ -118,7 +118,7 @@ public func currentExecutablePath() -> String {
     _NSGetExecutablePath(nil, &size)
     var buffer = [CChar](repeating: 0, count: Int(size) + 1)
     guard _NSGetExecutablePath(&buffer, &size) == 0 else { return CommandLine.arguments[0] }
-    let raw = String(cString: buffer)
+    let raw = String(decoding: buffer.prefix { $0 != 0 }.map(UInt8.init(bitPattern:)), as: UTF8.self)
     guard let resolved = realpath(raw, nil) else { return raw }
     defer { free(resolved) }
     return String(cString: resolved)

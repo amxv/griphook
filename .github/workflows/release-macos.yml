@@ -12,9 +12,13 @@ permissions:
 
 jobs:
   publish:
-    runs-on: macos-latest
+    # The runner's default is Xcode 27.1.
+    runs-on: xcode-27
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.3.app/Contents/Developer
     steps:
       - uses: actions/checkout@v7
+      - run: swift --version
       - name: Test, build, sign and publish
         env:
           GH_TOKEN: ${{ github.token }}

@@ -12,7 +12,7 @@ final class SetupWindow: NSObject, NSWindowDelegate, NSTextFieldDelegate {
 
     private let email: String
     /// Runs off the main thread with the typed password. Throws to show an inline error.
-    private let submit: (Data, @escaping @Sendable (String) -> Void) throws -> Void
+    private let submit: @Sendable (Data, @escaping @Sendable (String) -> Void) throws -> Void
     private let finish: (Outcome) -> Void
     private var window: NSWindow!
     private let passwordField = NSSecureTextField()
@@ -21,7 +21,7 @@ final class SetupWindow: NSObject, NSWindowDelegate, NSTextFieldDelegate {
     private var busy = false
     private var finished = false
 
-    init(email: String, submit: @escaping (Data, @escaping @Sendable (String) -> Void) throws -> Void, finish: @escaping (Outcome) -> Void) {
+    init(email: String, submit: @escaping @Sendable (Data, @escaping @Sendable (String) -> Void) throws -> Void, finish: @escaping (Outcome) -> Void) {
         self.email = email
         self.submit = submit
         self.finish = finish
@@ -87,9 +87,8 @@ final class SetupWindow: NSObject, NSWindowDelegate, NSTextFieldDelegate {
         continueButton.isEnabled = false
         passwordField.isEnabled = false
         setStatus("Checking with Bitwarden…", error: false)
-        var password = Data(passwordField.stringValue.utf8)
-        let submit = self.submit
-        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+        DispatchQueue.global(qos: .userInitiated).async { [weak self, submit, typed = passwordField.stringValue] in
+            var password = Data(typed.utf8)
             var failure: Error?
             do {
                 try submit(password) { text in

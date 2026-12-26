@@ -33,7 +33,8 @@ struct ApprovalModel {
 @MainActor
 final class ApprovalWindow: NSObject, NSWindowDelegate {
     private let model: ApprovalModel
-    private let release: (@escaping @Sendable (ReleaseStage) -> Void) throws -> [(name: String, value: String)]
+    /// Runs off the main thread, so it must not touch the window or anything else on the main actor.
+    private let release: @Sendable (@escaping @Sendable (ReleaseStage) -> Void) throws -> [(name: String, value: String)]
     private let finish: (AskOutcome) -> Void
     private var window: NSWindow!
     private var statusIcon = Style.symbol("touchid", size: 12)
@@ -49,7 +50,7 @@ final class ApprovalWindow: NSObject, NSWindowDelegate {
     static let idleTimeout: TimeInterval = 600
 
     init(model: ApprovalModel,
-         release: @escaping (@escaping @Sendable (ReleaseStage) -> Void) throws -> [(name: String, value: String)],
+         release: @escaping @Sendable (@escaping @Sendable (ReleaseStage) -> Void) throws -> [(name: String, value: String)],
          finish: @escaping (AskOutcome) -> Void) {
         self.model = model
         self.release = release

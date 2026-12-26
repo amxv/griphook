@@ -61,18 +61,18 @@ public func touchIDReason(mappings: [Mapping]) -> String {
 
 /// Fetches the mapped values: from the index for usernames and hosts only,
 /// otherwise through one Touch ID, unlock, sync, get, and lock.
-public struct Releaser: @unchecked Sendable {
+public struct Releaser: Sendable {
     public let paths: Paths
     public let bitwarden: Bitwarden
     public let userID: String
     /// Opens the sealed master password given the Touch ID reason. Real runs use the Secure Enclave.
-    public let openMaster: (String) throws -> Data
+    public let openMaster: @Sendable (String) throws -> Data
     /// Drops the sealed master password after Bitwarden rejects it.
-    public let forgetMaster: () -> Void
+    public let forgetMaster: @Sendable () -> Void
     public let indexMaxAge: TimeInterval
 
     public init(paths: Paths, bitwarden: Bitwarden, userID: String, indexMaxAge: TimeInterval = 3600,
-                openMaster: @escaping (String) throws -> Data, forgetMaster: @escaping () -> Void) {
+                openMaster: @escaping @Sendable (String) throws -> Data, forgetMaster: @escaping @Sendable () -> Void) {
         self.paths = paths
         self.bitwarden = bitwarden
         self.userID = userID

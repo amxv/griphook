@@ -1,6 +1,7 @@
 import AppKit
 import Foundation
 import GriphookCore
+import os
 
 /// `griphook create`, `update` and `delete`: parse, check against the index,
 /// show the change, apply it after Touch ID, and deliver the new password.
@@ -38,7 +39,8 @@ enum Change {
 
         let model = ApprovalModel(message: request.message, mappings: [], change: change,
                                   autoDeleteLabel: formatDuration(config.autoDeleteSeconds), blocker: state.problem)
-        let touched = TouchedItem()
+        // Carries the touched item's ID from the release thread to the log.
+        let touchedID = OSAllocatedUnfairLock(initialState: "")
         var controller: ApprovalWindow?
         var outcome: AskOutcome = .cancelled
         AppShell.run(onLaunch: {
@@ -46,7 +48,7 @@ enum Change {
             controller = ApprovalWindow(model: model, release: { stage in
                 guard let releaser, let change else { throw GriphookError.notSetUp(Ask.notSetUpMessage) }
                 let result = try releaser.apply(change, stage: stage)
-                touched.id = result.itemID
+                touchedID.withLock { $0 = result.itemID }
                 return result.values
             }, finish: { result in
                 outcome = result
@@ -60,7 +62,7 @@ enum Change {
                 // The vault already changed: log it before anything else can fail.
                 var heading = [summary(change)]
                 let entry = ReleaseLogEntry(time: Date(), reason: request.message, requester: requesterName(),
-                                            change: change, itemID: touched.id)
+                                            change: change, itemID: touchedID.withLock { $0 })
                 if !Ask.appendToLog(entry, paths: paths) {
                     heading.append("Warning: could not write Griphook's release log.")
                 }
@@ -102,9 +104,4 @@ enum Change {
 /// "a, b and c"
 private func joinedWords(_ parts: [String]) -> String {
     parts.count <= 1 ? parts.joined() : parts.dropLast().joined(separator: ", ") + " and " + parts.last!
-}
-
-/// Carries the touched item's ID from the release thread to the log.
-private final class TouchedItem: @unchecked Sendable {
-    var id = ""
 }

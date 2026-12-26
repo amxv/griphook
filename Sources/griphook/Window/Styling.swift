@@ -64,6 +64,7 @@ final class CardView: NSView {
     }
 }
 
+@MainActor
 enum Style {
     static let contentWidth: CGFloat = 436
     static let windowWidth: CGFloat = 480

@@ -1,4 +1,5 @@
 import Foundation
+import os
 import XCTest
 @testable import GriphookCore
 
@@ -87,13 +88,14 @@ final class FakeBitwarden {
     var argLines: String { (try? String(contentsOf: dir.appendingPathComponent("args"), encoding: .utf8)) ?? "" }
     var calls: [String] { log.filter { $0.hasPrefix("CALL ") }.map { String($0.dropFirst(5).split(separator: " ").first ?? "") } }
 
-    var forgotten = 0
+    private let forgets = OSAllocatedUnfairLock(initialState: 0)
+    var forgotten: Int { forgets.withLock { $0 } }
 
-    func releaser(openMaster: ((String) throws -> Data)? = nil) -> Releaser {
-        let password = self.password
+    func releaser(openMaster: (@Sendable (String) throws -> Data)? = nil) -> Releaser {
+        let password = self.password, forgets = self.forgets
         return Releaser(paths: paths, bitwarden: bitwarden, userID: "user-1",
                         openMaster: openMaster ?? { _ in Data(password.utf8) },
-                        forgetMaster: { [weak self] in self?.forgotten += 1 })
+                        forgetMaster: { forgets.withLock { $0 += 1 } })
     }
 
     func buildIndex() throws -> VaultIndex {
@@ -110,10 +112,11 @@ final class ReleaseTests: XCTestCase {
         let fake = try FakeBitwarden()
         let index = try fake.buildIndex()
         let gh = index.item(id: "gh")!
-        var reasons: [String] = []
+        let password = fake.password
+        let reasons = OSAllocatedUnfairLock<[String]>(initialState: [])
         let values = try fake.releaser(openMaster: { reason in
-            reasons.append(reason)
-            return Data(fake.password.utf8)
+            reasons.withLock { $0.append(reason) }
+            return Data(password.utf8)
         }).release([
             Mapping(name: "GH_USER", item: gh, field: .username),
             Mapping(name: "GH_PASS", item: gh, field: .password),
@@ -125,7 +128,7 @@ final class ReleaseTests: XCTestCase {
         XCTAssertEqual(values[1].value, "gh-PASS-value")
         XCTAssertEqual(values[2].value, "gh-API-value")
         XCTAssertEqual(values[3].value.count, 6)
-        XCTAssertEqual(reasons.count, 1, "exactly one Touch ID for the whole request")
+        XCTAssertEqual(reasons.withLock { $0.count }, 1, "exactly one Touch ID for the whole request")
 
         XCTAssertEqual(fake.calls, ["unlock", "sync", "get", "lock"])
         XCTAssertTrue(fake.log.contains("FD3 \(fake.password.count)"))
@@ -200,30 +203,37 @@ final class ReleaseTests: XCTestCase {
         let index = try fake.buildIndex()
         try "0.4".write(to: fake.dir.appendingPathComponent("unlock-sleep"), atomically: true, encoding: .utf8)
         let mapping = Mapping(name: "P", item: index.item(id: "gh")!, field: .password)
-        let group = DispatchGroup()
-        let results = ResultsBox()
-        for _ in 0..<2 {
-            group.enter()
-            DispatchQueue.global().async {
-                let value = try? fake.releaser().release([mapping]).first?.value
-                results.append(value)
-                group.leave()
-            }
+        let results = OSAllocatedUnfairLock<[String?]>(initialState: [])
+        let releaser = fake.releaser()
+        DispatchQueue.concurrentPerform(iterations: 2) { _ in
+            let value = try? releaser.release([mapping]).first?.value
+            results.withLock { $0.append(value) }
         }
-        group.wait()
-        XCTAssertEqual(results.values, ["gh-PASS-value", "gh-PASS-value"])
+        XCTAssertEqual(results.withLock { $0 }, ["gh-PASS-value", "gh-PASS-value"])
         // Each unlock is followed by its own lock before the next unlock.
         let sequence = fake.calls.filter { $0 == "unlock" || $0 == "lock" }
         XCTAssertEqual(sequence, ["unlock", "lock", "unlock", "lock"])
     }
-}
 
-private final class ResultsBox: @unchecked Sendable {
-    private let lock = NSLock()
-    private(set) var values: [String?] = []
-    func append(_ value: String?) {
-        lock.lock()
-        values.append(value)
-        lock.unlock()
+    /// A signal can release the lock while the main thread does. Closing its descriptor twice would
+    /// close whatever file another thread opened in between.
+    func testReleasingTheLockTwiceAtOnceClosesOnlyItsOwnDescriptor() throws {
+        let fake = try FakeBitwarden()
+        let bitwarden = fake.bitwarden, paths = fake.paths
+        let closedForOthers = OSAllocatedUnfairLock(initialState: 0)
+        for _ in 0..<3000 {
+            let lock = VaultLock(paths: paths, bitwarden: bitwarden)
+            try lock.acquire()
+            let waiting = OSAllocatedUnfairLock(initialState: 2)
+            DispatchQueue.concurrentPerform(iterations: 2) { _ in
+                waiting.withLock { $0 -= 1 }
+                while waiting.withLock({ $0 }) > 0 {}   // start together
+                lock.relock()
+                let other = open("/dev/null", O_RDONLY)
+                usleep(1)
+                if close(other) != 0 { closedForOthers.withLock { $0 += 1 } }
+            }
+        }
+        XCTAssertEqual(closedForOthers.withLock { $0 }, 0)
     }
 }

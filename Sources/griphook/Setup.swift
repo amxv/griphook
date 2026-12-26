@@ -115,7 +115,7 @@ enum HumanCommands {
     }
 
     /// Checks the password, builds the index, locks, then seals and proves the Touch ID round trip.
-    static func finishSetup(password: Data, paths: Paths, config: Config, bitwarden: Bitwarden, progress: @escaping @Sendable (String) -> Void) throws {
+    nonisolated static func finishSetup(password: Data, paths: Paths, config: Config, bitwarden: Bitwarden, progress: @escaping @Sendable (String) -> Void) throws {
         guard let userID = config.userID else { throw GriphookError.notSetUp("No Bitwarden account.") }
         let lock = VaultLock(paths: paths, bitwarden: bitwarden)
         try lock.acquire(waiting: { progress("Waiting for another Griphook request to finish…") })
@@ -164,7 +164,6 @@ enum HumanCommands {
     static func status() -> Never {
         let paths = Paths.current()
         let config = Config.load(paths)
-        let fm = FileManager.default
         var lines: [String] = []
         if let path = config.bwPath {
             let version = (try? Bitwarden(path: path, appDataDir: paths.bwAppData).version()) ?? "not runnable"
